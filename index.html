@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -39,50 +39,50 @@
 <body>
 <div id="app">
   <div id="bar">
-    <button id="libBtn" title="Brani">🎵</button>
+    <button id="libBtn" title="Songs">🎵</button>
     <div id="title">Piano Tutor</div>
     <select id="hand">
-      <option value="melody">☝️ Melodia (1 dito)</option>
-      <option value="right">✋ Mano destra</option>
-      <option value="left">🤚 Mano sinistra</option>
-      <option value="both">🙌 Entrambe</option>
-      <option value="none">🎧 Ascolta</option>
+      <option value="melody">☝️ Melody (1 finger)</option>
+      <option value="right">✋ Right hand</option>
+      <option value="left">🤚 Left hand</option>
+      <option value="both">🙌 Both hands</option>
+      <option value="none">🎧 Listen</option>
     </select>
     <span>🐢</span><input id="speed" type="range" min="0.2" max="1.2" step="0.05" value="0.6"><span id="speedLbl">60%</span>
-    <button id="restartBtn" title="Ricomincia">⏮</button>
-    <button id="rewBtn" title="Indietro 5 s">↺</button>
+    <button id="restartBtn" title="Restart">⏮</button>
+    <button id="rewBtn" title="Back 5 s">↺</button>
     <button id="playBtn" title="Play">▶️</button>
     <span id="score">✓0 ✗0</span>
-    <button id="fitBtn" title="Adatta tastiera">⇔</button>
-    <button id="soundBtn" title="Suono">🔊</button>
+    <button id="fitBtn" title="Fit keyboard">⇔</button>
+    <button id="soundBtn" title="Sound">🔊</button>
     <div id="dot" title="MIDI"></div>
   </div>
   <div id="stage">
     <canvas id="cv"></canvas>
     <div class="fab">
-      <button id="fxBtn" title="Effetti">✨</button>
-      <button id="zoomOut" title="Più tasti">➖</button>
-      <button id="zoomIn" title="Meno tasti">➕</button>
-      <button id="left" title="Ottava giù">◀</button>
-      <button id="right" title="Ottava su">▶</button>
-      <button id="realBtn" title="Scala reale">📏</button>
+      <button id="fxBtn" title="Effects">✨</button>
+      <button id="zoomOut" title="More keys">➖</button>
+      <button id="zoomIn" title="Fewer keys">➕</button>
+      <button id="left" title="Octave down">◀</button>
+      <button id="right" title="Octave up">▶</button>
+      <button id="realBtn" title="Real size">📏</button>
     </div>
   </div>
 </div>
 
 <div class="modal" id="lib"><div class="sheet">
-  <h3>Brani <button id="libClose">Chiudi</button></h3>
+  <h3>Songs <button id="libClose">Close</button></h3>
   <div id="libList"></div>
-  <div class="row" id="importRow">📂 <span class="t">Importa un file MIDI…</span></div>
+  <div class="row" id="importRow">📂 <span class="t">Import a MIDI file…</span></div>
   <input type="file" id="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden multiple>
 </div></div>
 
 <div class="modal" id="real"><div class="sheet">
-  <h3>Scala reale <button id="realClose">Fatto</button></h3>
+  <h3>Real size <button id="realClose">Done</button></h3>
   <div class="cal">
-    <p class="hint">Appoggia il tablet sopra la tastiera e regola finché i tasti bianchi sullo schermo hanno la stessa larghezza di quelli veri. Poi trascina per allinearli.</p>
-    <label><input type="checkbox" id="realOn"> Usa la scala reale</label>
-    <p>Larghezza tasto bianco: <b id="keyPxLbl"></b></p>
+    <p class="hint">Place the tablet above the keyboard and adjust until the white keys on screen are as wide as the real ones. Then drag sideways to line them up.</p>
+    <label><input type="checkbox" id="realOn"> Use real size</label>
+    <p>White key width: <b id="keyPxLbl"></b></p>
     <input type="range" id="keyPx" min="40" max="260" step="1">
   </div>
 </div></div>
@@ -92,7 +92,7 @@
 'use strict';
 // ============================================================ utilità
 const $ = id => document.getElementById(id);
-const NOTE_NAMES = ['Do','Do♯','Re','Mi♭','Mi','Fa','Fa♯','Sol','Sol♯','La','Si♭','Si'];
+const NOTE_NAMES = ['C','C♯','D','E♭','E','F','F♯','G','G♯','A','B♭','B'];
 const RIGHT = [89, 217, 115], LEFT = [89, 153, 255], RED = [255, 69, 58];
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 const store = {
@@ -107,7 +107,7 @@ function parseMidi(buf) {
   const u32 = () => { const v = d.getUint32(p); p += 4; return v; };
   const u16 = () => { const v = d.getUint16(p); p += 2; return v; };
   const vlq = () => { let v = 0, b; do { b = d.getUint8(p++); v = (v << 7) | (b & 0x7f); } while (b & 0x80); return v; };
-  if (str(4) !== 'MThd') throw new Error('Non è un file MIDI');
+  if (str(4) !== 'MThd') throw new Error('Not a MIDI file');
   const hl = u32(); u16(); const ntr = u16(); const div = u16(); p = 8 + hl;
   const tracks = [], tempos = [];
   for (let t = 0; t < ntr && p < d.byteLength; t++) {
@@ -242,7 +242,7 @@ const T = {
     }
   },
   load(buf, title) {
-    try { this.song = parseMidi(buf); } catch (e) { alert('File MIDI non leggibile: ' + e.message); return; }
+    try { this.song = parseMidi(buf); } catch (e) { alert('Cannot read this MIDI file: ' + e.message); return; }
     this.title = title; $('title').textContent = title; store.set('last', title);
     this.rebuild(); this.restart(); this.fit();
   },
@@ -472,7 +472,7 @@ function draw() {
     if (KB.isBlack(p) || !kb.onScreen(p)) continue;
     const [x, w] = kb.span(p);
     g.fillStyle = keyColor(p, false); rr(x + 0.5, rollH, w - 1, kh - 2, 3); g.fill();
-    if (p % 12 === 0 && w > 16) { g.fillStyle = '#8e8e93'; g.font = '11px system-ui'; g.textAlign = 'center'; g.fillText('Do' + (p / 12 - 1), x + w / 2, rollH + kh - 10); }
+    if (p % 12 === 0 && w > 16) { g.fillStyle = '#8e8e93'; g.font = '11px system-ui'; g.textAlign = 'center'; g.fillText('C' + (p / 12 - 1), x + w / 2, rollH + kh - 10); }
   }
   for (let p = KB.lo; p <= KB.hi; p++) {
     if (!KB.isBlack(p) || !kb.onScreen(p)) continue;
@@ -572,7 +572,7 @@ cv.addEventListener('pointercancel', endPtr);
 
 // ============================================================ MIDI (Chrome su Android/desktop)
 function setupMIDI() {
-  if (!navigator.requestMIDIAccess) { $('dot').title = 'Web MIDI non supportato da questo browser'; return; }
+  if (!navigator.requestMIDIAccess) { $('dot').title = 'Web MIDI is not supported by this browser'; return; }
   navigator.requestMIDIAccess().then(acc => {
     const bind = () => {
       const names = [];
@@ -587,7 +587,7 @@ function setupMIDI() {
       T.midiDevices = names; T.soundOn = names.length === 0; ui();
     };
     acc.onstatechange = bind; bind();
-  }).catch(() => { $('dot').title = 'Accesso MIDI negato'; });
+  }).catch(() => { $('dot').title = 'MIDI access denied'; });
 }
 
 // ============================================================ libreria
@@ -595,7 +595,7 @@ let BUNDLED = [];
 const imported = () => store.get('songs', {});           // nome -> base64
 const cleanTitle = f => {
   const name = f.replace(/\.midi?$/i, ''); const parts = name.split(' - ');
-  if (parts.length < 2) return ['I miei brani', name];
+  if (parts.length < 2) return ['My songs', name];
   return [parts[0], parts.slice(1).join(' - ').replace(/^\d+\s+/, '')];
 };
 const b64 = buf => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); };
@@ -611,17 +611,17 @@ function renderLib() {
   const sections = {};
   for (const f of BUNDLED) { const [sec, t] = cleanTitle(f); (sections[sec] = sections[sec] || []).push({ t, open: () => loadBundled(f) }); }
   const mine = Object.keys(imported());
-  if (mine.length) sections['I miei brani'] = mine.map(n => ({ t: n, open: () => loadImported(n), del: n }));
+  if (mine.length) sections['My songs'] = mine.map(n => ({ t: n, open: () => loadImported(n), del: n }));
   for (const [sec, items] of Object.entries(sections)) {
     const h = document.createElement('div'); h.className = 'sec'; h.textContent = sec; L.appendChild(h);
     for (const it of items) {
       const row = document.createElement('div'); row.className = 'row';
-      row.innerHTML = `<span>${sec === 'Bambini' ? '⭐' : '🎼'}</span><span class="t"></span>${it.t === T.title ? '<span>✓</span>' : ''}`;
+      row.innerHTML = `<span>${sec === 'Kids' ? '⭐' : '🎼'}</span><span class="t"></span>${it.t === T.title ? '<span>✓</span>' : ''}`;
       row.querySelector('.t').textContent = it.t;
       row.onclick = () => { it.open(); $('lib').classList.remove('open'); };
       if (it.del) {
         const d = document.createElement('span'); d.className = 'del'; d.textContent = '🗑';
-        d.onclick = ev => { ev.stopPropagation(); if (confirm('Eliminare "' + it.del + '"?')) { const s = imported(); delete s[it.del]; store.set('songs', s); renderLib(); } };
+        d.onclick = ev => { ev.stopPropagation(); if (confirm('Delete "' + it.del + '"?')) { const s = imported(); delete s[it.del]; store.set('songs', s); renderLib(); } };
         row.appendChild(d);
       }
       L.appendChild(row);
@@ -632,7 +632,7 @@ $('file').onchange = async e => {
   let lastName = null;
   for (const f of e.target.files) {
     const buf = await f.arrayBuffer();
-    try { parseMidi(buf); } catch { alert(f.name + ': non è un file MIDI valido'); continue; }
+    try { parseMidi(buf); } catch { alert(f.name + ': not a valid MIDI file'); continue; }
     const name = f.name.replace(/\.midi?$/i, ''); const s = imported(); s[name] = b64(buf);
     store.set('songs', s); lastName = name;
   }
