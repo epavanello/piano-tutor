@@ -1,0 +1,5 @@
+build/
+web/
+*.xcodeproj/
+.DS_Store
+xcuserdata/
