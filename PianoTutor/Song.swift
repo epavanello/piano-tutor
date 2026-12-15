@@ -5,8 +5,42 @@ struct Note {
     let pitch: UInt8
     let start: Double   // secondi
     let end: Double
-    let isRight: Bool   // mano destra?
+    let isRight: Bool   // mano destra? (nelle lezioni: traccia "Lezione")
     var isMelody = false // nota più acuta della destra in quell'istante (melodia a un dito)
+    var isDrum = false   // canale 10: metronomo/percussioni, non si suona e non si disegna
+}
+
+/// Uno step di lezione, dal marker MIDI "@modo|etichetta|numero|frase|k=v;k=v".
+struct Cue {
+    let time: Double
+    let mode: String        // exact, pc, seq, chord, word, free, listen
+    let label: String
+    let num: String
+    let say: String
+    let opts: [String: String]
+
+    /// Gli step "free" e "listen" non fermano il brano.
+    var blocks: Bool { mode != "free" && mode != "listen" }
+    var hint: Bool { opts["nohint"] == nil }
+    var zone: ClosedRange<Int>? {
+        let p = (opts["zone"] ?? "").split(separator: "-").compactMap { Int($0) }
+        return p.count == 2 ? p[0]...p[1] : nil
+    }
+
+    init?(time: Double, text: String) {
+        let f = text.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard f.count >= 4 else { return nil }
+        self.time = time
+        mode = f[0]; label = f[1]; num = f[2]; say = f[3]
+        var o: [String: String] = [:]
+        if f.count > 4 {
+            for kv in f[4].split(separator: ";") {
+                let p = kv.split(separator: "=", maxSplits: 1).map(String.init)
+                o[p[0]] = p.count > 1 ? p[1] : "1"
+            }
+        }
+        opts = o
+    }
 }
 
 struct Song {
@@ -14,7 +48,17 @@ struct Song {
     let notes: [Note]   // ordinate per inizio
     let minPitch: UInt8
     let maxPitch: UInt8
-    var duration: Double { notes.map(\.end).max() ?? 0 }
+    var cues: [Cue] = []                 // vuoto = brano normale
+    var info: [String: String] = [:]     // lezione: key, goal, loop
+    var isLesson: Bool { !cues.isEmpty }
+    var duration: Double { max(notes.map(\.end).max() ?? 0, (cues.last?.time ?? -2) + 2) }
+
+    /// Note della scala maggiore della tonalità della lezione (classi 0…11).
+    var scale: [Int] {
+        let names = ["C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11]
+        let tonic = names[info["key"] ?? "C"] ?? 0
+        return [0, 2, 4, 5, 7, 9, 11].map { (tonic + $0) % 12 }
+    }
 
     /// Legge un file .mid con AudioToolbox (nessuna libreria esterna).
     static func load(url: URL) throws -> Song {
@@ -29,17 +73,31 @@ struct Song {
                           userInfo: [NSLocalizedDescriptionKey: "File MIDI non leggibile (\(status))"])
         }
 
-        var raw: [[(UInt8, Double, Double)]] = []
+        typealias Raw = (pitch: UInt8, start: Double, end: Double, drum: Bool)
+        var raw: [[Raw]] = []
+        var rawTrack: [Int] = []              // per ogni elemento di raw: indice della traccia
+        var cueTracks: [Int] = []             // tracce che contengono marker
+        var metas: [(Double, String)] = []
+
+        var tracks: [MusicTrack] = []
+        var tempo: MusicTrack?
+        MusicSequenceGetTempoTrack(seq, &tempo)
+        if let tempo { tracks.append(tempo) }
         var trackCount: UInt32 = 0
         MusicSequenceGetTrackCount(seq, &trackCount)
         for i in 0..<trackCount {
             var track: MusicTrack?
             MusicSequenceGetIndTrack(seq, i, &track)
+            if let track { tracks.append(track) }
+        }
+
+        for (ti, track) in tracks.enumerated() {
             var itOpt: MusicEventIterator?
-            guard let track, NewMusicEventIterator(track, &itOpt) == noErr, let it = itOpt else { continue }
+            guard NewMusicEventIterator(track, &itOpt) == noErr, let it = itOpt else { continue }
             defer { DisposeMusicEventIterator(it) }
 
-            var list: [(UInt8, Double, Double)] = []
+            var list: [Raw] = []
+            var hasCues = false
             var has: DarwinBoolean = false
             MusicEventIteratorHasCurrentEvent(it, &has)
             while has.boolValue {
@@ -48,50 +106,93 @@ struct Song {
                 var data: UnsafeRawPointer?
                 var size: UInt32 = 0
                 MusicEventIteratorGetEventInfo(it, &ts, &type, &data, &size)
-                if type == kMusicEventType_MIDINoteMessage, let data {
+                if type == kMusicEventType_MIDINoteMessage, let data, ti > 0 || tempo == nil {
                     let msg = data.assumingMemoryBound(to: MIDINoteMessage.self).pointee
                     var s: Float64 = 0, e: Float64 = 0
                     MusicSequenceGetSecondsForBeats(seq, ts, &s)
                     MusicSequenceGetSecondsForBeats(seq, ts + MusicTimeStamp(msg.duration), &e)
-                    if msg.velocity > 0 { list.append((msg.note, s, max(e, s + 0.05))) }
+                    if msg.velocity > 0 { list.append((msg.note, s, max(e, s + 0.05), msg.channel == 9)) }
+                } else if type == kMusicEventType_Meta, let data {
+                    // MIDIMetaEvent: tipo (1 byte), 3 di riempimento, lunghezza (4), poi il testo
+                    let kind = data.load(as: UInt8.self)
+                    let len = Int(data.load(fromByteOffset: 4, as: UInt32.self))
+                    if kind == 0x01 || kind == 0x06, len > 1, Int(size) >= 8 + len {
+                        let text = String(decoding: UnsafeRawBufferPointer(start: data + 8, count: len), as: UTF8.self)
+                        if text.hasPrefix("@") {
+                            var s: Float64 = 0
+                            MusicSequenceGetSecondsForBeats(seq, ts, &s)
+                            metas.append((s, String(text.dropFirst())))
+                            hasCues = true
+                        }
+                    }
                 }
                 MusicEventIteratorNextEvent(it)
                 MusicEventIteratorHasCurrentEvent(it, &has)
             }
-            if !list.isEmpty { raw.append(list) }
+            if hasCues { cueTracks.append(ti) }
+            if !list.isEmpty { raw.append(list); rawTrack.append(ti) }
         }
 
-        // Mano destra = traccia con altezza media più alta.
-        // Se c'è una sola traccia, divido al Do centrale.
+        // Marker di lezione
+        var cues: [Cue] = []
+        var info: [String: String] = [:]
+        for (t, text) in metas.sorted(by: { $0.0 < $1.0 }) {
+            if text.hasPrefix("lesson|") {
+                for kv in text.dropFirst(7).split(separator: "|") {
+                    let p = kv.split(separator: "=", maxSplits: 1).map(String.init)
+                    if p.count == 2 { info[p[0]] = p[1] }
+                }
+            } else if let c = Cue(time: t, text: text) {
+                cues.append(c)
+            }
+        }
+
         var notes: [Note] = []
-        if raw.count >= 2 {
-            let avgs = raw.map { t in Double(t.map { Int($0.0) }.reduce(0, +)) / Double(t.count) }
-            let rightIdx = avgs.indices.max { avgs[$0] < avgs[$1] }!
-            for (i, t) in raw.enumerated() {
-                notes += t.map { Note(pitch: $0.0, start: $0.1, end: $0.2, isRight: i == rightIdx) }
+        if !cues.isEmpty {
+            // Lezione: si suona la traccia con i marker. Se AudioToolbox li ha spostati
+            // nella traccia del tempo, è la prima traccia del file (make_lessons.py la scrive per prima).
+            let li = cueTracks.first { $0 > 0 || tempo == nil } ?? (tempo == nil ? 0 : 1)
+            for (r, t) in raw.enumerated() {
+                let i = rawTrack[r]
+                notes += t.map { Note(pitch: $0.pitch, start: $0.start, end: $0.end,
+                                      isRight: i == li && !$0.drum, isMelody: i == li && !$0.drum, isDrum: $0.drum) }
             }
-        } else if let t = raw.first {
-            notes = t.map { Note(pitch: $0.0, start: $0.1, end: $0.2, isRight: $0.0 >= 60) }
-        }
-        notes.sort { $0.start < $1.start }
-
-        // Melodia facile: per ogni attacco della destra, solo la nota più acuta
-        var i = 0
-        let right = notes.indices.filter { notes[$0].isRight }
-        while i < right.count {
-            var j = i, best = right[i]
-            while j < right.count && notes[right[j]].start - notes[right[i]].start < 0.05 {
-                if notes[right[j]].pitch > notes[best].pitch { best = right[j] }
-                j += 1
+            notes.sort { $0.start < $1.start }
+        } else {
+            // Mano destra = traccia con altezza media più alta.
+            // Se c'è una sola traccia, divido al Do centrale.
+            let tonal = raw.map { $0.filter { !$0.drum } }.filter { !$0.isEmpty }
+            if tonal.count >= 2 {
+                let avgs = tonal.map { t in Double(t.map { Int($0.pitch) }.reduce(0, +)) / Double(t.count) }
+                let rightIdx = avgs.indices.max { avgs[$0] < avgs[$1] }!
+                for (i, t) in tonal.enumerated() {
+                    notes += t.map { Note(pitch: $0.pitch, start: $0.start, end: $0.end, isRight: i == rightIdx) }
+                }
+            } else if let t = tonal.first {
+                notes = t.map { Note(pitch: $0.pitch, start: $0.start, end: $0.end, isRight: $0.pitch >= 60) }
             }
-            notes[best].isMelody = true
-            i = j
+            notes += raw.joined().filter { $0.drum }.map { Note(pitch: $0.pitch, start: $0.start, end: $0.end, isRight: false, isDrum: true) }
+            notes.sort { $0.start < $1.start }
+
+            // Melodia facile: per ogni attacco della destra, solo la nota più acuta
+            var i = 0
+            let right = notes.indices.filter { notes[$0].isRight }
+            while i < right.count {
+                var j = i, best = right[i]
+                while j < right.count && notes[right[j]].start - notes[right[i]].start < 0.05 {
+                    if notes[right[j]].pitch > notes[best].pitch { best = right[j] }
+                    j += 1
+                }
+                notes[best].isMelody = true
+                i = j
+            }
         }
 
-        let pitches = notes.map(\.pitch)
+        let pitches = notes.filter { !$0.isDrum }.map(\.pitch)
         return Song(title: LibraryItem.parts(url).title,
                     notes: notes,
                     minPitch: pitches.min() ?? 48,
-                    maxPitch: pitches.max() ?? 72)
+                    maxPitch: pitches.max() ?? 72,
+                    cues: cues, info: info)
     }
 }

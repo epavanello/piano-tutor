@@ -38,14 +38,15 @@ struct LibraryView: View {
         NavigationStack {
             List {
                 ForEach(sections, id: \.self) { sec in
-                    Section(sec) {
+                    Section(sec.first?.isNumber == true ? "Lezione " + sec : sec) {
                         ForEach(items.filter { $0.section == sec }) { item in
                             Button {
                                 onPick(item.url); dismiss()
                             } label: {
                                 HStack {
-                                    Image(systemName: sec == "Bambini" ? "star.fill" : "music.note")
-                                        .foregroundStyle(sec == "Bambini" ? .yellow : .blue)
+                                    let lesson = sec.first?.isNumber == true
+                                    Image(systemName: lesson ? "graduationcap.fill" : sec == "Bambini" ? "star.fill" : "music.note")
+                                        .foregroundStyle(lesson ? .orange : sec == "Bambini" ? .yellow : .blue)
                                     Text(item.title).foregroundStyle(.primary)
                                     Spacer()
                                     if item.title == current { Image(systemName: "checkmark").foregroundStyle(.green) }

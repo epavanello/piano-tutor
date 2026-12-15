@@ -19,6 +19,13 @@ Don't worry about being fast: the music **waits for you** until you press the ri
 - 🐢 **Slow it down** as much as you like
 - 📏 **Real size keys**: put the tablet above the keyboard and the keys on screen line up with the real ones
 
+## 🎓 Guided lessons
+
+34 step-by-step lessons that teach piano like a language: **letters** (notes and numbers), **words** (chords),
+the **3 B's** (block, broken, back and forth), **travel** across the keyboard, **phrases** (chord progressions),
+**ear training**, a self-adjusting **metronome trainer** and **freestyle** with a backing band.
+Chords count in any octave or inversion; the app tells you what you played. See [TUTORIALS.md](TUTORIALS.md).
+
 ## ⭐ Songs included
 
 | | |

@@ -9,9 +9,13 @@ enum Hand: String, CaseIterable, Identifiable {
 struct Step {
     let time: Double
     let pitches: Set<UInt8>
+    var cue: Cue? = nil          // lezioni: regola di verifica dello step
+    var order: [UInt8] = []      // lezioni: note in ordine di tempo (per "seq")
 }
 
 /// Motore "modalità attesa": il brano scorre e si ferma finché non suoni le note giuste.
+/// Nelle lezioni ogni step ha una regola (Cue): note esatte, lettera, accordo in qualsiasi
+/// ottava/rivolto, zona, sequenza, improvvisazione…
 final class Tutor: ObservableObject {
     // Stato che aggiorna i controlli
     @Published var title = ""
@@ -23,6 +27,9 @@ final class Tutor: ObservableObject {
     @Published var hits = 0
     @Published var misses = 0
     @Published var finished = false
+    @Published var hints = true            // lezioni: illumina i tasti e mostra le note che scendono
+    @Published private(set) var isLesson = false
+    private(set) var currentURL: URL?
 
     // Stato per frame (letto dal Canvas, non pubblicato)
     private(set) var song: Song?
@@ -34,16 +41,28 @@ final class Tutor: ObservableObject {
     private(set) var flash: [UInt8: Bool] = [:]     // ultima pressione: giusta/sbagliata
     private var lastTick: Date?
     private var autoIndex = 0                       // prossima nota da suonare in automatico
-    private var autoActive: [(pitch: UInt8, end: Double, isRight: Bool)] = []
+    private var autoActive: [(pitch: UInt8, end: Double, isRight: Bool, drum: Bool)] = []
+    private var endHandled = false
     let effects = Effects()
     var scrollVelocity: Double = 0
     var maxFrameGap = 0.0                // diagnostica: fotogramma più lento (per i test)
     var scrubbing = false              // dito sulla timeline: il tempo lo decide il dito
 
+    // Lezioni
+    private(set) var message = ""                   // ultimo commento ("Giusto!", "Quello è C"…)
+    private(set) var messageOK = true
+    private(set) var messageTime = Date.distantPast
+    private var seqPos = 0                          // "seq": prossima nota da suonare
+    private var recent: [(pitch: UInt8, at: Date)] = []   // "chord": note suonate nell'ultimo secondo
+    private var usedVoicings = Set<[UInt8]>()       // "unique"
+    private var lastVoicing: [UInt8] = []           // "near"
+    private var cleanRuns = 0                       // loop=ramp: giri puliti di fila
+    let lessonTolerance = 1.0                       // nelle lezioni puoi anticipare di 1 s
+
     /// Tasti che "brillano" adesso: quelli premuti e quelli suonati in automatico.
     var glow: [Int: Color] {
         var g: [Int: Color] = [:]
-        for a in autoActive { g[Int(a.pitch)] = (a.isRight ? rightColor : leftColor) }
+        for a in autoActive where !a.drum { g[Int(a.pitch)] = (a.isRight ? rightColor : leftColor) }
         for p in pressed {
             let right = hand == .left ? false : (hand == .right || hand == .melody ? true : Int(p) >= 60)
             g[Int(p)] = (flash[p] ?? true) ? (right ? rightColor : leftColor) : .red
@@ -74,6 +93,7 @@ final class Tutor: ObservableObject {
     }
 
     func isPractice(_ n: Note) -> Bool {
+        if n.isDrum { return false }
         switch hand {
         case .melody: return n.isMelody
         case .right: return n.isRight
@@ -89,15 +109,30 @@ final class Tutor: ObservableObject {
         guard let s = try? Song.load(url: url) else { return }
         song = s
         title = s.title
+        currentURL = url
+        isLesson = s.isLesson
+        cleanRuns = 0
+        message = ""
+        if s.isLesson && hand != .right { hand = .right }   // nelle lezioni si suona la traccia "Lezione"
         rebuildSteps()
         restart()
         fitKeyboard()
     }
 
+    /// Lezione (o brano) successivo nella libreria.
+    func loadNext() {
+        let items = LibraryItem.all
+        guard let cur = currentURL?.lastPathComponent,
+              let i = items.firstIndex(where: { $0.url.lastPathComponent == cur }),
+              i + 1 < items.count else { return }
+        load(url: items[i + 1].url)
+    }
+
     /// Zoom automatico sulle note della mano che stai studiando.
     func fitKeyboard() {
-        let all = song?.notes ?? []
-        let ps = (hand == .none ? all : all.filter(isPractice)).map { Int($0.pitch) }
+        let all = (song?.notes ?? []).filter { !$0.isDrum }
+        var ps = (hand == .none ? all : all.filter(isPractice)).map { Int($0.pitch) }
+        if song?.isLesson == true { ps = [48, 88] }      // lezioni: Do3…Mi6, tutte e tre le zone
         guard let lo = ps.min(), let hi = ps.max() else { return }
         let a = Double(Keyboard.whiteIndex(lo)), b = Double(Keyboard.whiteIndex(hi))
         kbVisible = Keyboard.clampVisible(max(b - a + 3, 10))
@@ -124,6 +159,16 @@ final class Tutor: ObservableObject {
 
     private func rebuildSteps() {
         guard let song else { steps = []; return }
+        if song.isLesson {
+            let cues = song.cues
+            steps = cues.indices.map { i in
+                let c = cues[i]
+                let end = i + 1 < cues.count ? cues[i + 1].time : .infinity
+                let ns = song.notes.filter { $0.isRight && $0.start >= c.time - 0.01 && $0.start < end - 0.01 }
+                return Step(time: c.time, pitches: Set(ns.map(\.pitch)), cue: c, order: ns.map(\.pitch))
+            }
+            return
+        }
         var result: [Step] = []
         var curTime = -1.0
         var cur = Set<UInt8>()
@@ -145,12 +190,15 @@ final class Tutor: ObservableObject {
         seek(to: max(0, first - 2))
         hits = 0; misses = 0; finished = false
         isPlaying = false
+        usedVoicings = []; lastVoicing = []
     }
 
     func seek(to t: Double) {
         time = max(0, t)
         stepIndex = Self.lowerBound(steps.count) { steps[$0].time >= time - 0.001 }
         satisfied = []
+        seqPos = 0; recent = []
+        endHandled = false
         if finished { finished = false }      // pubblica solo se cambia: seek gira anche dentro il disegno
         if !autoActive.isEmpty { stopAuto() }
         let notes = song?.notes ?? []
@@ -165,7 +213,7 @@ final class Tutor: ObservableObject {
     }
 
     private func stopAuto() {
-        for a in autoActive { sound.stop(a.pitch) }
+        for a in autoActive { sound.stop(a.pitch, drum: a.drum) }
         autoActive = []
     }
 
@@ -175,13 +223,13 @@ final class Tutor: ObservableObject {
         while autoIndex < notes.count && notes[autoIndex].start <= t {
             let n = notes[autoIndex]
             if !isPractice(n) {
-                sound.play(n.pitch, velocity: 75)
-                autoActive.append((n.pitch, n.end, n.isRight))
+                sound.play(n.pitch, velocity: n.isDrum ? 60 : 75, drum: n.isDrum)
+                autoActive.append((n.pitch, n.end, n.isRight, n.isDrum))
             }
             autoIndex += 1
         }
         autoActive.removeAll { a in
-            if a.end <= t { sound.stop(a.pitch); return true }
+            if a.end <= t { sound.stop(a.pitch, drum: a.drum); return true }
             return false
         }
     }
@@ -198,7 +246,8 @@ final class Tutor: ObservableObject {
     // MARK: ciclo per frame
 
     var isWaiting: Bool {
-        isPlaying && stepIndex < steps.count && time >= steps[stepIndex].time - 0.0001
+        isPlaying && stepIndex < steps.count && (steps[stepIndex].cue?.blocks ?? true)
+            && time >= steps[stepIndex].time - 0.0001
     }
 
     func tick(now: Date) {
@@ -214,13 +263,38 @@ final class Tutor: ObservableObject {
         } else { scrollVelocity = 0 }
         guard isPlaying, !scrubbing else { return }
         var t = time + dt * speed
+        // Gli step "free"/"listen" non fermano il brano: si attraversano
+        while stepIndex < steps.count, let c = steps[stepIndex].cue, !c.blocks, steps[stepIndex].time <= t {
+            stepIndex += 1
+        }
         if stepIndex < steps.count {
             t = min(t, steps[stepIndex].time)   // aspetta il giocatore
-        } else if let song, t > song.duration + 1 {
-            DispatchQueue.main.async { self.isPlaying = false; self.finished = true }
+        } else if let song, t > song.duration + 1, !endHandled {
+            endHandled = true
+            DispatchQueue.main.async { self.songEnded() }
         }
         time = t
         playAuto(upTo: t)
+    }
+
+    private func songEnded() {
+        if song?.info["loop"] == "ramp" {
+            // Lento per andare veloce: 2 giri puliti → +5% di velocità, un errore → si resta lì
+            cleanRuns = misses == 0 ? cleanRuns + 1 : 0
+            if cleanRuns >= 2 {
+                cleanRuns = 0
+                speed = min(speed + 0.05, 1.2)
+                say("2 giri puliti: velocità \(Int(speed * 100))%", true)
+            } else {
+                say(misses == 0 ? "Giro pulito! Ancora uno" : "\(misses) errori: si resta a \(Int(speed * 100))%", misses == 0)
+            }
+            restart()
+            isPlaying = true
+        } else {
+            isPlaying = false
+            finished = true
+            if isLesson { say("Lezione completata! ✓\(hits) ✗\(misses)", true) }
+        }
     }
 
     // MARK: input dalla tastiera
@@ -229,6 +303,7 @@ final class Tutor: ObservableObject {
         pressed.insert(p)
         if soundOn || fromScreen { sound.play(p) }
         if !isPlaying && !finished { isPlaying = true }
+        if isLesson { lessonNote(p); return }
         guard stepIndex < steps.count else { return }
         let step = steps[stepIndex]
         if step.pitches.contains(p) && step.time - time <= earlyTolerance {
@@ -254,6 +329,152 @@ final class Tutor: ObservableObject {
     var expected: Set<UInt8> {
         guard stepIndex < steps.count else { return [] }
         let s = steps[stepIndex]
+        if let c = s.cue {
+            guard hints, c.hint, c.blocks, s.time - time <= lessonTolerance else { return [] }
+            switch c.mode {
+            case "seq": return seqPos < s.order.count ? [s.order[seqPos]] : []
+            case "word": return []
+            default: return s.pitches.subtracting(satisfied)
+            }
+        }
         return s.time - time <= earlyTolerance ? s.pitches.subtracting(satisfied) : []
+    }
+
+    // MARK: lezioni
+
+    /// Step da mostrare a schermo: quello che aspetta, oppure quello in corso (free/listen).
+    var cueStep: Step? {
+        guard isLesson, !steps.isEmpty else { return nil }
+        if stepIndex < steps.count, steps[stepIndex].time - time <= lessonTolerance { return steps[stepIndex] }
+        let i = Self.lowerBound(steps.count) { steps[$0].time > time + 0.001 } - 1
+        return i >= 0 ? steps[i] : steps[0]
+    }
+
+    var stepNumber: Int {
+        guard let s = cueStep else { return 0 }
+        return (steps.firstIndex { $0.time == s.time } ?? 0) + 1
+    }
+
+    /// Lezioni: nota da non mostrare (aiuto spento o step "nohint").
+    func isHidden(_ n: Note) -> Bool {
+        guard isLesson, n.isRight else { return false }
+        if !hints { return true }
+        let i = Self.lowerBound(steps.count) { steps[$0].time > n.start + 0.001 } - 1
+        return i >= 0 && steps[i].cue?.hint == false
+    }
+
+    var scale: [Int] { song?.scale ?? [0, 2, 4, 5, 7, 9, 11] }
+
+    func noteName(_ pc: Int) -> String {
+        let sharp = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "B♭", "B"]
+        let flat = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"]
+        return (song?.info["key"] == "F" ? flat : sharp)[((pc % 12) + 12) % 12]
+    }
+
+    /// Le 7 triadi della tonalità: classi di nota, nome e numero.
+    private var triads: [(pcs: Set<Int>, name: String)] {
+        let s = scale
+        return (0..<7).map { d in
+            let q = [1, 4, 5].contains(d + 1) ? "" : d == 6 ? "°" : "m"
+            return (Set([s[d], s[(d + 2) % 7], s[(d + 4) % 7]]), "\(noteName(s[d]))\(q) (\(d == 6 ? "7°" : "\(d + 1)\(q)"))")
+        }
+    }
+
+    private func say(_ text: String, _ ok: Bool) {
+        message = text; messageOK = ok; messageTime = Date()
+    }
+
+    private func wrong(_ p: UInt8, _ text: String) {
+        flash[p] = false
+        misses += 1
+        say(text, false)
+    }
+
+    private func pass(_ c: Cue, _ text: String) {
+        stepIndex += 1
+        hits += 1
+        satisfied = []; seqPos = 0; recent = []
+        say(c.opts["reveal"].map { "Giusto: \($0)" } ?? text, true)
+    }
+
+    private func lessonNote(_ p: UInt8) {
+        let pc = Int(p) % 12
+
+        // Step che non blocca in corso (improvvisa / ascolta)?
+        let i = Self.lowerBound(steps.count) { steps[$0].time > time + 0.001 } - 1
+        let blockingNear = stepIndex < steps.count && (steps[stepIndex].cue?.blocks ?? true)
+            && steps[stepIndex].time - time <= lessonTolerance
+        if !blockingNear, i >= 0, let c = steps[i].cue, !c.blocks {
+            if c.mode == "free" {
+                if scale.contains(pc) { flash[p] = true; hits += 1 } else { wrong(p, "\(noteName(pc)) è fuori dalla scala") }
+            } else {
+                wrong(p, "Shh: ascolta, poi tocca a te")
+            }
+            return
+        }
+        guard blockingNear, let c = steps[stepIndex].cue else { return }
+        let s = steps[stepIndex]
+        let target = Set(s.pitches.map { Int($0) % 12 })
+
+        switch c.mode {
+        case "exact":
+            guard s.pitches.contains(p) else { return wrong(p, "Non è \(c.label): riprova") }
+            satisfied.insert(p); flash[p] = true
+            if satisfied.isSuperset(of: s.pitches) { pass(c, "Giusto!") }
+
+        case "pc":
+            guard target.contains(pc) else { return wrong(p, "Quello è \(noteName(pc))") }
+            flash[p] = true
+            pass(c, "Giusto: \(noteName(pc))")
+
+        case "seq":
+            guard seqPos < s.order.count else { return }
+            guard pc == Int(s.order[seqPos]) % 12 else {
+                seqPos = 0
+                return wrong(p, "Ricomincia da \(noteName(Int(s.order[0]) % 12))")
+            }
+            flash[p] = true
+            seqPos += 1
+            if seqPos >= s.order.count { pass(c, "Bene, \(c.label) una nota alla volta!") }
+
+        case "word":
+            let now = Date()
+            recent = recent.filter { now.timeIntervalSince($0.at) < 1.0 } + [(p, now)]
+            let have = Set(recent.map { Int($0.pitch) % 12 })
+            guard triads.contains(where: { $0.pcs.isSuperset(of: have) }) else {
+                recent = []
+                return wrong(p, "Non è una parola della tonalità: riprova")
+            }
+            flash[p] = true
+            if let t = triads.first(where: { $0.pcs == have }) { pass(c, "Hai suonato \(t.name)") }
+
+        default:  // "chord": stesse note in qualsiasi ottava e rivolto (+ zona, basso, unique, near)
+            let now = Date()
+            guard target.contains(pc) else {
+                recent = []
+                return wrong(p, "\(noteName(pc)) non è nella parola \(c.label)")
+            }
+            flash[p] = true
+            recent = recent.filter { now.timeIntervalSince($0.at) < 1.0 } + [(p, now)]
+            let voicing = Array(Set(recent.map { $0.pitch })).sorted()
+            guard Set(voicing.map { Int($0) % 12 }).isSuperset(of: target) else { return }
+            recent = []
+            if let z = c.zone, !voicing.allSatisfy({ z.contains(Int($0)) }) {
+                return say("Accordo giusto, ma suonalo nella zona arancione", false)
+            }
+            if let b = c.opts["bass"].flatMap({ Int($0) }), Int(voicing[0]) % 12 != b {
+                return say("Giusto, ma con \(noteName(b)) in basso", false)
+            }
+            if c.opts["unique"] != nil {
+                guard !usedVoicings.contains(voicing) else { return say("Già fatto così: cambia rivolto o zona", false) }
+                usedVoicings.insert(voicing)
+            }
+            if c.opts["near"] != nil, !lastVoicing.isEmpty {
+                let far = voicing.contains { v in lastVoicing.map { abs(Int($0) - Int(v)) }.min()! > 3 }
+                if far { return say("Giusto, ma muovi meno le dita (max 3 semitoni)", false) }
+            }
+            lastVoicing = voicing
+            pass(c, "Giusto! Con \(noteName(Int(voicing[0]) % 12)) in basso")
+        }
     }
 }

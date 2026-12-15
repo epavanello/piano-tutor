@@ -1,5 +1,5 @@
 // Cache per usare l'app anche offline (dopo la prima apertura)
-const C = 'piano-tutor-v3';
+const C = 'piano-tutor-v4';
 self.addEventListener('install', e => { self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

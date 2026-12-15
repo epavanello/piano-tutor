@@ -57,6 +57,9 @@ struct Keyboard {
 let noteNames = ["Do", "Do♯", "Re", "Mi♭", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "Si♭", "Si"]
 let rightColor = Color(red: 0.35, green: 0.85, blue: 0.45)
 let leftColor = Color(red: 0.35, green: 0.6, blue: 1.0)
+let lessonBlue = Color(red: 0.07, green: 0.71, blue: 0.91)     // gradi maggiori (come nel video)
+let lessonPurple = Color(red: 0.64, green: 0.42, blue: 1.0)    // gradi minori
+let lessonOrange = Color(red: 1.0, green: 0.62, blue: 0.11)    // il 5 e le zone
 
 // MARK: - Schermata
 
@@ -106,6 +109,22 @@ struct ContentView: View {
                 }
             }
         }
+        .overlay {
+            if tutor.finished && tutor.isLesson {
+                VStack(spacing: 14) {
+                    Text("★ Lezione completata").font(.title.bold())
+                    Text("✓ \(tutor.hits)   ✗ \(tutor.misses)").font(.title3.monospacedDigit())
+                    HStack(spacing: 12) {
+                        Button { tutor.restart(); tutor.isPlaying = true } label: { Label("Ripeti", systemImage: "arrow.counterclockwise") }
+                            .buttonStyle(.bordered)
+                        Button { tutor.loadNext() } label: { Label("Lezione successiva", systemImage: "arrow.right") }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(28)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+            }
+        }
         .background(Color(white: 0.08))
         .sheet(isPresented: $importing) {
             LibraryView(current: tutor.title) { tutor.load(url: $0) }
@@ -117,6 +136,12 @@ struct ContentView: View {
             Button { importing = true } label: { Image(systemName: "music.note.list") }
             Text(tutor.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if tutor.isLesson {
+                Button { tutor.hints.toggle() } label: {
+                    Label(tutor.hints ? "Aiuto" : "Senza aiuto", systemImage: tutor.hints ? "lightbulb.fill" : "lightbulb.slash")
+                }
+                .tint(tutor.hints ? .yellow : .gray)
+            } else {
             Picker("Parte", selection: $tutor.hand) {
                 Label("Melodia (1 dito)", systemImage: "hand.point.up.left").tag(Hand.melody)
                 Label("Mano destra", systemImage: "hand.raised").tag(Hand.right)
@@ -125,6 +150,7 @@ struct ContentView: View {
                 Label("Ascolta", systemImage: "headphones").tag(Hand.none)
             }
             .pickerStyle(.menu).fixedSize()
+            }
             HStack(spacing: 4) {
                 Image(systemName: "tortoise.fill").font(.caption)
                 Slider(value: $tutor.speed, in: 0.2...1.2).frame(width: 90)
@@ -181,6 +207,7 @@ struct ContentView: View {
             for n in song.notes {
                 if n.end < t { continue }
                 if n.start > t + tutor.lookAhead { break }
+                if n.isDrum || tutor.isHidden(n) { continue }
                 guard kb.onScreen(Int(n.pitch)) else { continue }
                 let s = kb.span(Int(n.pitch))
                 let yBottom = min(rollH, rollH - (n.start - t) * pps)
@@ -251,5 +278,56 @@ struct ContentView: View {
             let r = CGRect(x: s.x, y: rollH, width: s.w, height: keyH * 0.62)
             ctx.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(keyColor(p, black: true)))
         }
+        if tutor.isLesson { drawLesson(ctx: ctx, kb: kb, size: size, rollH: rollH, keyH: keyH) }
+    }
+
+    /// Lezioni: zona arancione, numeri della scala sui tasti, pannello con parola/numero/consiglio.
+    private func drawLesson(ctx: GraphicsContext, kb: Keyboard, size: CGSize, rollH: CGFloat, keyH: CGFloat) {
+        let cue = tutor.cueStep?.cue
+        if let z = cue?.zone {
+            let x0 = kb.span(z.lowerBound).x, x1 = kb.span(z.upperBound).x + kb.span(z.upperBound).w
+            let r = CGRect(x: x0, y: rollH - 26, width: x1 - x0, height: keyH + 26)
+            ctx.fill(Path(roundedRect: r, cornerRadius: 6), with: .color(lessonOrange.opacity(0.22)))
+            ctx.fill(Path(CGRect(x: x0, y: rollH - 26, width: x1 - x0, height: 22)), with: .color(lessonOrange))
+            ctx.draw(Text("zona").font(.system(size: 13, weight: .heavy)).foregroundColor(.white),
+                     at: CGPoint(x: (x0 + x1) / 2, y: rollH - 15))
+        }
+        // numero della scala su ogni tasto (1…7)
+        let scale = tutor.scale
+        for p in Keyboard.lowest...Keyboard.highest where kb.onScreen(p) {
+            guard let d = scale.firstIndex(of: p % 12) else { continue }
+            let s = kb.span(p), black = Keyboard.isBlack(p)
+            guard s.w > 12 else { continue }
+            ctx.draw(Text("\(d + 1)").font(.system(size: min(15, s.w * 0.5), weight: .bold, design: .rounded))
+                        .foregroundColor(black ? Color.white.opacity(0.8) : lessonBlue),
+                     at: CGPoint(x: s.x + s.w / 2, y: rollH + (black ? keyH * 0.62 - 10 : keyH - 26)))
+        }
+        // pannello
+        guard let cue else { return }
+        var y: CGFloat = 50
+        let x: CGFloat = 18
+        if let goal = tutor.song?.info["goal"], tutor.time < (tutor.steps.first?.time ?? 0) + 0.5 {
+            ctx.draw(Text(goal).font(.system(size: 15)).foregroundColor(.white.opacity(0.75)),
+                     at: CGPoint(x: x, y: 14), anchor: .topLeading)
+        }
+        let big = Text(cue.label).font(.system(size: 58, weight: .bold, design: .rounded)).foregroundColor(.white)
+        let num = Text("  " + cue.num).font(.system(size: 36, weight: .bold, design: .rounded)).foregroundColor(numColor(cue.num))
+        ctx.draw(Text("\(big)\(num)"), at: CGPoint(x: x, y: y), anchor: .topLeading)
+        y += 70
+        ctx.draw(Text(cue.say).font(.system(size: 19, weight: .semibold)).foregroundColor(.white),
+                 at: CGPoint(x: x, y: y), anchor: .topLeading)
+        y += 28
+        ctx.draw(Text("step \(tutor.stepNumber) di \(tutor.steps.count)").font(.system(size: 13)).foregroundColor(.gray),
+                 at: CGPoint(x: x, y: y), anchor: .topLeading)
+        y += 22
+        if Date().timeIntervalSince(tutor.messageTime) < 4 {
+            ctx.draw(Text(tutor.message).font(.system(size: 19, weight: .heavy))
+                        .foregroundColor(tutor.messageOK ? .green : Color(red: 1, green: 0.4, blue: 0.4)),
+                     at: CGPoint(x: x, y: y), anchor: .topLeading)
+        }
+    }
+
+    private func numColor(_ n: String) -> Color {
+        n.contains("m") || n.contains("°") ? lessonPurple : n == "5" ? lessonOrange : lessonBlue
     }
 }

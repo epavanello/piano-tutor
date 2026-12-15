@@ -9,6 +9,7 @@
 - Keyboard zoom + horizontal pan together (pinch + drag), multitouch keys.
 - Vertical timeline scrub with inertia; scrubbing while playing must not pause.
 - Scenic effects (silver sparkle à la Rousseau, aura).
+- **Lezioni guidate** (TUTORIALS.md): lettere, parole, 3 B, travel, frasi, orecchio, freestyle — MIDI con marker, stessa logica iOS e web.
 - Song library: Nuvole Bianche (first target, right hand), kids songs (6–7 y/o), Golden (KPop Demon Hunters) easy version.
 - Copyrighted MIDIs stay out of the public web repo (imported in-app).
 - Principles: least code, least time wasted; very short answers in Italian.
