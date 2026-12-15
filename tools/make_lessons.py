@@ -407,9 +407,10 @@ def _(L):
 
 
 if __name__ == '__main__':
-    # Stessi file anche per la web app (docs/songs), lezioni in cima all'indice
+    # Stessi file anche per la web app (web/static/songs), lezioni in cima all'indice
+    # Poi: cd web && pnpm build (rigenera docs/)
     import json, shutil
-    WEB = os.path.join(os.path.dirname(__file__), '..', 'docs', 'songs')
+    WEB = os.path.join(os.path.dirname(__file__), '..', 'web', 'static', 'songs')
     idx_path = os.path.join(WEB, 'index.json')
     songs = [f for f in json.load(open(idx_path)) if not f[0].isdigit()]
     names = [L.fname + '.mid' for L in lessons]

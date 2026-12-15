@@ -34,7 +34,7 @@ Chords count in any octave or inversion; the app tells you what you played. See 
 | 🥖 Frère Jacques | 🎂 Happy Birthday |
 | 🎻 Ode to Joy | 🐮 Old MacDonald |
 
-Want more? Tap 🎵 and then **Import a MIDI file** to add any song you like. It stays saved on your tablet.
+Want more? Open the **Library** and tap **Import** to add any song you like. It stays saved on your tablet.
 
 ## 🚀 How to start
 

@@ -2,7 +2,7 @@
 
 - Personal Synthesia-style piano tutor for **my daughter** learning piano (and me).
 - **iPhone 16 app** (root: PianoTutor/, project.yml): no paid Apple dev account (free Personal Team, re-sign every 7 days via `./install.sh`).
-- **Android tablet / web** (big screen ≈ real key size): https://epavanello.github.io/piano-tutor/ — source in `docs/` (GitHub Pages from /docs).
+- **Android tablet / web** (big screen ≈ real key size): https://epavanello.github.io/piano-tutor/ — source in `web/` (SvelteKit), built into `docs/` (GitHub Pages from /docs).
 - MIDI keyboard via USB‑C; phone/tablet sound when no MIDI.
 - Falling notes + **wait mode** (waits for the right key).
 - Part modes: Melody (1 finger), Right, Left, Both, Listen — the device plays what you don't.

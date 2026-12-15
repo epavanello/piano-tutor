@@ -2,11 +2,11 @@
 
 Percorso ispirato a Steve Rosen, *Give Me 10 Minutes, I'll Save You 30 Years*:
 **lettere → parole → 3 B → travel → frasi → orecchio → lento/veloce → freestyle → altre tonalità**.
-Stesse lezioni e stessa logica su iOS (`PianoTutor/`) e web/Android (`docs/`).
+Stesse lezioni e stessa logica su iOS (`PianoTutor/`) e web/Android (`web/`).
 
 ## Come sono fatte
 
-Ogni lezione è un file MIDI generato da `tools/make_lessons.py` (rigenera `Songs/` e `docs/songs/`):
+Ogni lezione è un file MIDI generato da `tools/make_lessons.py` (rigenera `Songs/` e `web/static/songs/`):
 
 - traccia **Lezione**: le note da suonare + un marker per step `@modo|etichetta|numero|frase|k=v;k=v`
 - testo `@lesson|key=G|goal=…|loop=ramp`
@@ -26,7 +26,7 @@ Altre opzioni: `nohint` (niente note che scendono né tasti illuminati), `reveal
 `loop=ramp`: il brano ricomincia da solo; 2 giri senza errori → +5% di velocità.
 
 A schermo: parola grande + numero colorato (blu maggiori, viola minori, arancio il 5), frase, step, commento,
-zona arancione sulla tastiera, numeri della scala sui tasti, pulsante 💡 per spegnere l'aiuto.
+zona arancione sulla tastiera, numeri della scala sui tasti, pulsante lampadina per spegnere l'aiuto.
 
 ## Elenco
 
