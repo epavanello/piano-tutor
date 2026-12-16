@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import AVFoundation
 
 enum Hand: String, CaseIterable, Identifiable {
     case melody = "Melodia", right = "Destra", left = "Sinistra", both = "Entrambe", none = "Ascolta"
@@ -28,6 +29,12 @@ final class Tutor: ObservableObject {
     @Published var misses = 0
     @Published var finished = false
     @Published var hints = true            // lezioni: illumina i tasti e mostra le note che scendono
+    @Published var card: Int?              // lezioni: scheda di spiegazione aperta (nil = nessuna)
+    @Published var voice = UserDefaults.standard.object(forKey: "voice") as? Bool ?? true { didSet { UserDefaults.standard.set(voice, forKey: "voice"); if !voice { stopDemo() } } }
+    @Published private(set) var speaking = false
+    private(set) var demoKeys = Set<UInt8>()           // note della demo che suonano adesso (letto dal Canvas)
+    private var demoItems: [DispatchWorkItem] = []
+    private let narrator = Narrator()
     @Published private(set) var isLesson = false
     private(set) var currentURL: URL?
 
@@ -113,6 +120,9 @@ final class Tutor: ObservableObject {
         isLesson = s.isLesson
         cleanRuns = 0
         message = ""
+        stopDemo()
+        card = s.cards.isEmpty ? nil : 0
+        if card == 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.explainCard(0) } }
         if s.isLesson && hand != .right { hand = .right }   // nelle lezioni si suona la traccia "Lezione"
         rebuildSteps()
         restart()
@@ -237,6 +247,7 @@ final class Tutor: ObservableObject {
     func rewind() { seek(to: time - 5) }
 
     func togglePlay() {
+        if card != nil { closeCards() }
         if finished { restart() }
         scrollVelocity = 0
         isPlaying.toggle()
@@ -302,6 +313,7 @@ final class Tutor: ObservableObject {
     func noteOn(_ p: UInt8, fromScreen: Bool = false) {
         pressed.insert(p)
         if soundOn || fromScreen { sound.play(p) }
+        if card != nil { return }            // stai leggendo la spiegazione: suoni libero, non parte nulla
         if !isPlaying && !finished { isPlaying = true }
         if isLesson { lessonNote(p); return }
         guard stepIndex < steps.count else { return }
@@ -338,6 +350,67 @@ final class Tutor: ObservableObject {
             }
         }
         return s.time - time <= earlyTolerance ? s.pitches.subtracting(satisfied) : []
+    }
+
+    // MARK: spiegazioni (schede prima della lezione)
+
+    /// Tasti illuminati dalla scheda: durante la demo quelli che suonano, altrimenti quelli di cui si parla.
+    var cardKeys: Set<UInt8> {
+        guard let i = card, let c = song?.cards[safe: i] else { return [] }
+        return demoKeys.isEmpty ? Set(c.keys) : demoKeys
+    }
+
+    private func stopDemo() {
+        demoItems.forEach { $0.cancel() }
+        demoItems = []
+        demoKeys = []
+        narrator.stop()
+        if speaking { speaking = false }
+    }
+
+    private func after(_ t: Double, _ f: @escaping () -> Void) {
+        let w = DispatchWorkItem(block: f)
+        demoItems.append(w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: w)
+    }
+
+    /// Fa ascoltare l'esempio: note singole veloci, accordi tenuti; i tasti si accendono a tempo.
+    func playCard(_ i: Int? = nil) {
+        stopDemo()
+        guard let i = i ?? card, let c = song?.cards[safe: i] else { return }
+        var t = 0.0
+        for g in c.play {
+            let dur = g.count > 1 ? 1.1 : 0.42
+            after(t) { [weak self] in g.forEach { self?.sound.play($0, velocity: 80) }; self?.demoKeys = Set(g) }
+            after(t + dur * 0.95) { [weak self] in g.forEach { self?.sound.stop($0) } }
+            t += dur
+        }
+        after(t + 0.15) { [weak self] in self?.demoKeys = [] }
+    }
+
+    /// Spiega la scheda: prima la voce (se attiva), poi la demo.
+    func explainCard(_ i: Int? = nil) {
+        stopDemo()
+        guard let i = i ?? card, let c = song?.cards[safe: i] else { return }
+        guard voice else { return playCard(i) }
+        speaking = true
+        narrator.speak("\(c.title). \(c.text)") { [weak self] in
+            guard let self else { return }
+            self.speaking = false
+            if self.card == i { self.playCard(i) }
+        }
+    }
+
+    func showCard(_ i: Int) {
+        guard let n = song?.cards.count, n > 0 else { return }
+        isPlaying = false
+        card = min(max(i, 0), n - 1)
+        explainCard()
+    }
+
+    func closeCards() {
+        stopDemo()
+        card = nil
     }
 
     // MARK: lezioni
@@ -477,4 +550,35 @@ final class Tutor: ObservableObject {
             pass(c, "Giusto! Con \(noteName(Int(voicing[0]) % 12)) in basso")
         }
     }
+}
+
+/// Voce italiana che legge le spiegazioni.
+final class Narrator: NSObject, AVSpeechSynthesizerDelegate {
+    private let synth = AVSpeechSynthesizer()
+    private var done: (() -> Void)?
+
+    override init() { super.init(); synth.delegate = self }
+
+    func speak(_ text: String, done: @escaping () -> Void) {
+        self.done = done
+        let u = AVSpeechUtterance(string: text)
+        let it = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("it") }
+        u.voice = it.first { $0.quality != .default } ?? it.first ?? AVSpeechSynthesisVoice(language: "it-IT")
+        u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.02
+        synth.speak(u)
+    }
+
+    func stop() {
+        done = nil
+        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+    }
+
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+        let d = done; done = nil
+        DispatchQueue.main.async { d?() }
+    }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

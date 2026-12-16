@@ -96,13 +96,28 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 	g.fillRect(0, rollH - 1.5, W, 1.5);
 
 	// keyboard
-	const exp = T.expected;
-	const expC = T.hand === 'left' ? LEFT : RIGHT;
+	// "next" keys: amber outline + soft pulse, so they never look like the green key you are pressing
+	const exp = T.card !== null ? new Set<number>() : T.expected;
+	const demo = T.cardKeys;
+	const pulse = 0.55 + 0.45 * Math.sin(performance.now() / 180);
 	const keyColor = (p: number, black: boolean) => {
 		if (T.pressed.has(p)) return T.flash[p] === false ? '#ef4444' : '#22c55e';
-		if (exp.has(p)) return rgba(expC, 0.85);
+		if (demo.has(p)) return black ? '#7c3aed' : '#ddd6fe';
+		if (exp.has(p)) return black ? '#78350f' : '#fef3c7';
 		if (glow.has(p)) return silver ? 'rgb(204,224,255)' : rgba(glow.get(p)!, 0.85);
 		return null;
+	};
+	const ring = (p: number, x: number, w: number, h: number, r: number[]) => {
+		if (!exp.has(p) || T.pressed.has(p)) return;
+		g.strokeStyle = `rgba(251,191,36,${pulse})`;
+		g.lineWidth = Math.max(3, w * 0.12);
+		g.beginPath();
+		g.roundRect(x + g.lineWidth / 2, rollH + g.lineWidth / 2, w - g.lineWidth, h - g.lineWidth, r);
+		g.stroke();
+		g.fillStyle = '#fbbf24';
+		g.beginPath();
+		g.arc(x + w / 2, rollH + h - Math.min(w * 0.45, 14), Math.min(w * 0.18, 6), 0, Math.PI * 2);
+		g.fill();
 	};
 	g.fillStyle = '#000';
 	g.fillRect(0, rollH, W, kh);
@@ -122,6 +137,7 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 		g.beginPath();
 		g.roundRect(x + 0.5, rollH, w - 1, kh - 1, [0, 0, wr, wr]);
 		g.fill();
+		ring(p, x + 0.5, w - 1, kh - 1, [0, 0, wr, wr]);
 		if (p % 12 === 0 && w > 16) {
 			g.fillStyle = '#a1a1aa';
 			g.font = `500 ${Math.min(11, w * 0.38)}px ${FONT}`;
@@ -144,6 +160,7 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 		g.beginPath();
 		g.roundRect(x, rollH, w, bh, [0, 0, 3, 3]);
 		g.fill();
+		ring(p, x, w, bh, [0, 0, 3, 3]);
 	}
 	// shadow under the hit line
 	const sh = g.createLinearGradient(0, rollH, 0, rollH + 8);

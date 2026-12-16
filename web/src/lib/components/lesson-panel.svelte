@@ -20,7 +20,7 @@
 	);
 </script>
 
-{#if cue}
+{#if cue && T.card === null}
 	<div
 		class="pointer-events-none absolute top-2 right-14 left-[max(0.75rem,env(safe-area-inset-left))] flex flex-col items-start gap-1 [text-shadow:0_1px_12px_rgb(0_0_0/0.9)] sm:top-4 sm:left-6"
 	>

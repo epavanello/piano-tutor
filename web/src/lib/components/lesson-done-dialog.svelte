@@ -31,6 +31,14 @@
 			<Dialog.Title class="text-xl">Lesson complete</Dialog.Title>
 			<Dialog.Description>{T.title}</Dialog.Description>
 		</Dialog.Header>
+		{#if T.song?.recap.length}
+			<div class="rounded-xl bg-violet-500/10 p-3 text-left text-sm">
+				<p class="mb-1 text-[11px] font-medium tracking-wide text-violet-300 uppercase">Cosa hai imparato</p>
+				<ul class="list-disc space-y-0.5 pl-4 text-zinc-200">
+					{#each T.song.recap as r (r)}<li>{r}</li>{/each}
+				</ul>
+			</div>
+		{/if}
 		<div class="flex justify-center gap-3 text-sm tabular-nums">
 			<span
 				class="flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-3 py-1.5 text-emerald-300"

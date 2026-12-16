@@ -60,6 +60,8 @@ let leftColor = Color(red: 0.35, green: 0.6, blue: 1.0)
 let lessonBlue = Color(red: 0.07, green: 0.71, blue: 0.91)     // gradi maggiori (come nel video)
 let lessonPurple = Color(red: 0.64, green: 0.42, blue: 1.0)    // gradi minori
 let lessonOrange = Color(red: 1.0, green: 0.62, blue: 0.11)    // il 5 e le zone
+let nextAmber = Color(red: 0.98, green: 0.75, blue: 0.14)      // prossima nota da suonare
+let cardViolet = Color(red: 0.65, green: 0.55, blue: 0.98)     // spiegazioni
 
 // MARK: - Schermata
 
@@ -109,11 +111,28 @@ struct ContentView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if let i = tutor.card, let cards = tutor.song?.cards, i < cards.count {
+                CardView(tutor: tutor, card: cards[i], index: i, count: cards.count)
+                    .padding(.horizontal, 12).padding(.top, 52)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .id(i)
+            }
+        }
         .overlay {
             if tutor.finished && tutor.isLesson {
                 VStack(spacing: 14) {
                     Text("★ Lezione completata").font(.title.bold())
                     Text("✓ \(tutor.hits)   ✗ \(tutor.misses)").font(.title3.monospacedDigit())
+                    if let recap = tutor.song?.recap, !recap.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("COSA HAI IMPARATO").font(.caption2.bold()).foregroundStyle(cardViolet)
+                            ForEach(recap, id: \.self) { Text("• " + $0).font(.subheadline) }
+                        }
+                        .frame(maxWidth: 360, alignment: .leading)
+                        .padding(12)
+                        .background(cardViolet.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    }
                     HStack(spacing: 12) {
                         Button { tutor.restart(); tutor.isPlaying = true } label: { Label("Ripeti", systemImage: "arrow.counterclockwise") }
                             .buttonStyle(.bordered)
@@ -137,6 +156,12 @@ struct ContentView: View {
             Text(tutor.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if tutor.isLesson {
+                if !(tutor.song?.cards.isEmpty ?? true) {
+                    Button { tutor.card == nil ? tutor.showCard(0) : tutor.closeCards() } label: {
+                        Image(systemName: "book.fill")
+                    }
+                    .tint(tutor.card == nil ? .gray : cardViolet)
+                }
                 Button { tutor.hints.toggle() } label: {
                     Label(tutor.hints ? "Aiuto" : "Senza aiuto", systemImage: tutor.hints ? "lightbulb.fill" : "lightbulb.slash")
                 }
@@ -252,22 +277,35 @@ struct ContentView: View {
         }
 
         // Tastiera
-        let expected = tutor.expected
+        // "Prossima" nota: ambra con bordo che pulsa e un pallino, mai verde come il tasto che stai premendo
+        let expected = tutor.card == nil ? tutor.expected : []
+        let demo = tutor.cardKeys
         let glow = tutor.glow
-        let expColor = tutor.hand == .left ? leftColor : rightColor
+        let pulse = 0.55 + 0.45 * sin(Date().timeIntervalSinceReferenceDate * 5.5)
         func keyColor(_ p: Int, black: Bool) -> Color {
             let u = UInt8(p)
             if tutor.pressed.contains(u) { return (tutor.flash[u] ?? true) ? .green : .red }
-            if expected.contains(u) { return expColor.opacity(0.75) }
+            if demo.contains(u) { return black ? Color(red: 0.49, green: 0.23, blue: 0.93) : Color(red: 0.87, green: 0.84, blue: 1) }
+            if expected.contains(u) { return black ? Color(red: 0.47, green: 0.21, blue: 0.06) : Color(red: 1, green: 0.95, blue: 0.78) }
             if let g = glow[p] {
                 return tutor.effects.style == .sparkle ? Color(red: 0.8, green: 0.88, blue: 1) : g.opacity(0.85)
             }
             return black ? Color(white: 0.1) : .white
         }
+        func ring(_ p: Int, _ r: CGRect) {
+            guard expected.contains(UInt8(p)), !tutor.pressed.contains(UInt8(p)) else { return }
+            let lw = max(3, r.width * 0.12)
+            ctx.stroke(Path(roundedRect: r.insetBy(dx: lw / 2, dy: lw / 2), cornerRadius: 3),
+                       with: .color(nextAmber.opacity(pulse)), lineWidth: lw)
+            let d = min(r.width * 0.36, 12)
+            ctx.fill(Path(ellipseIn: CGRect(x: r.midX - d / 2, y: r.maxY - min(r.width * 0.45, 14) - d / 2, width: d, height: d)),
+                     with: .color(nextAmber))
+        }
         for p in Keyboard.lowest...Keyboard.highest where !Keyboard.isBlack(p) && kb.onScreen(p) {
             let s = kb.span(p)
             let r = CGRect(x: s.x + 0.5, y: rollH, width: s.w - 1, height: keyH - 2)
             ctx.fill(Path(roundedRect: r, cornerRadius: 3), with: .color(keyColor(p, black: false)))
+            ring(p, r)
             if p % 12 == 0 && s.w > 16 {
                 ctx.draw(Text("Do\(p / 12 - 1)").font(.system(size: 10)).foregroundColor(.gray),
                          at: CGPoint(x: r.midX, y: r.maxY - 10))
@@ -277,6 +315,7 @@ struct ContentView: View {
             let s = kb.span(p)
             let r = CGRect(x: s.x, y: rollH, width: s.w, height: keyH * 0.62)
             ctx.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(keyColor(p, black: true)))
+            ring(p, r)
         }
         if tutor.isLesson { drawLesson(ctx: ctx, kb: kb, size: size, rollH: rollH, keyH: keyH) }
     }
@@ -302,8 +341,8 @@ struct ContentView: View {
                         .foregroundColor(black ? Color.white.opacity(0.8) : lessonBlue),
                      at: CGPoint(x: s.x + s.w / 2, y: rollH + (black ? keyH * 0.62 - 10 : keyH - 26)))
         }
-        // pannello
-        guard let cue else { return }
+        // pannello (nascosto mentre leggi la spiegazione)
+        guard let cue, tutor.card == nil else { return }
         var y: CGFloat = 50
         let x: CGFloat = 18
         if let goal = tutor.song?.info["goal"], tutor.time < (tutor.steps.first?.time ?? 0) + 0.5 {
@@ -329,5 +368,56 @@ struct ContentView: View {
 
     private func numColor(_ n: String) -> Color {
         n.contains("m") || n.contains("°") ? lessonPurple : n == "5" ? lessonOrange : lessonBlue
+    }
+}
+
+/// Scheda di spiegazione: titolo, testo, voce + esempio da ascoltare, avanti/indietro, poi si parte.
+struct CardView: View {
+    @ObservedObject var tutor: Tutor
+    let card: Card
+    let index: Int
+    let count: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "book.fill")
+                Text("SPIEGAZIONE \(index + 1)/\(count)")
+                Spacer()
+                ForEach(0..<count, id: \.self) { k in
+                    Capsule().fill(k <= index ? cardViolet : Color.white.opacity(0.12)).frame(width: 14, height: 5)
+                }
+            }
+            .font(.caption2.bold()).foregroundStyle(cardViolet)
+            Text(card.title).font(.title3.bold())
+            Text(card.text).font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !card.keys.isEmpty {
+                Text("I tasti viola sono quelli di cui si parla: prova a suonarli.")
+                    .font(.caption).foregroundStyle(cardViolet)
+            }
+            HStack(spacing: 10) {
+                Button { tutor.explainCard() } label: {
+                    Label(tutor.speaking ? "Sto spiegando…" : card.play.isEmpty ? "Rileggi" : "Ascolta", systemImage: "speaker.wave.2.fill")
+                }
+                .buttonStyle(.bordered)
+                Button { tutor.voice.toggle() } label: { Image(systemName: tutor.voice ? "mic.fill" : "mic.slash") }
+                    .tint(tutor.voice ? cardViolet : .gray)
+                Spacer()
+                if index > 0 {
+                    Button { tutor.showCard(index - 1) } label: { Image(systemName: "arrow.left") }
+                }
+                if index == count - 1 {
+                    Button { tutor.closeCards(); tutor.isPlaying = true } label: { Label("Inizia", systemImage: "play.fill") }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button { tutor.showCard(index + 1) } label: { Label("Avanti", systemImage: "arrow.right") }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 560)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.08)))
     }
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BookOpen from '@lucide/svelte/icons/book-open';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Lightbulb from '@lucide/svelte/icons/lightbulb';
@@ -58,6 +59,14 @@
 	</button>
 
 	{#if T.isLesson}
+		{#if T.song?.cards.length}
+			<TipButton
+				label="Spiegazione"
+				icon={BookOpen}
+				class={T.card !== null ? 'text-violet-300' : ''}
+				onclick={() => (T.card === null ? T.openCards() : T.closeCards())}
+			/>
+		{/if}
 		<TipButton
 			label={T.hints ? 'Hints on' : 'Hints off'}
 			icon={T.hints ? Lightbulb : LightbulbOff}

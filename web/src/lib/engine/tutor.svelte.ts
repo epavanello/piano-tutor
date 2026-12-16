@@ -61,6 +61,8 @@ export class Tutor {
 	keyPx = $state<number>(prefs.get('keyPx', /Android/i.test(navigator.userAgent) ? 148 : 89));
 	fx = $state<FxStyle>(prefs.get('fx', 'sparkle'));
 	showDone = $state(false);
+	/** lessons: explanation card open before playing (null = none) */
+	card = $state<number | null>(null);
 
 	isLesson = $derived(!!this.song?.isLesson);
 	progress = $derived(this.song?.duration ? Math.min(1, this.time / this.song.duration) : 0);
@@ -113,6 +115,9 @@ export class Tutor {
 		this.cleanRuns = 0;
 		this.message = null;
 		this.showDone = false;
+		this.stopDemo();
+		this.card = this.song.cards.length ? 0 : null;
+		if (this.card === 0) setTimeout(() => this.explainCard(0), 350);
 		// lessons: you play the "Lezione" track
 		this.hand = this.song.isLesson ? 'right' : prefs.get('hand', 'melody');
 		this.rebuild();
@@ -224,6 +229,7 @@ export class Tutor {
 
 	togglePlay() {
 		sound.unlock();
+		if (this.card !== null) this.closeCards();
 		if (this.finished) this.restart();
 		this.setPlaying(!this.playing);
 	}
@@ -466,9 +472,87 @@ export class Tutor {
 		}
 	}
 
+	/** keys lit by the open explanation card (the demo lights the notes as they sound) */
+	demoKeys = $state.raw<Set<number>>(new Set());
+	get cardKeys(): Set<number> {
+		if (this.demoKeys.size) return this.demoKeys;
+		const c = this.card !== null ? this.song?.cards[this.card] : null;
+		return new Set(c ? c.keys : []);
+	}
+	/** read the explanation aloud (Web Speech, Italian voice) */
+	voice = $state<boolean>(prefs.get('voice', true));
+	speaking = $state(false);
+
+	private demoTimers: ReturnType<typeof setTimeout>[] = [];
+	private stopDemo() {
+		this.demoTimers.forEach(clearTimeout);
+		this.demoTimers = [];
+		this.demoKeys = new Set();
+		if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+		this.speaking = false;
+	}
+
+	/** play the card's example: single notes quick, chords held; keys light up as they sound */
+	playCard(i = this.card) {
+		const c = i !== null ? this.song?.cards[i] : null;
+		this.stopDemo();
+		if (!c) return;
+		let t = 0;
+		for (const g of c.play) {
+			const dur = g.length > 1 ? 1100 : 420;
+			this.demoTimers.push(
+				setTimeout(() => {
+					g.forEach((p) => sound.play(p, 0.75));
+					this.demoKeys = new Set(g);
+				}, t),
+				setTimeout(() => g.forEach((p) => sound.stop(p)), t + dur * 0.95)
+			);
+			t += dur;
+		}
+		this.demoTimers.push(setTimeout(() => (this.demoKeys = new Set()), t + 150));
+	}
+
+	/** explain the card: voice first (if on), then the demo */
+	explainCard(i = this.card) {
+		const c = i !== null ? this.song?.cards[i] : null;
+		this.stopDemo();
+		if (!c) return;
+		if (!this.voice || typeof speechSynthesis === 'undefined') return this.playCard(i);
+		const u = new SpeechSynthesisUtterance(`${c.title}. ${c.text}`);
+		u.lang = 'it-IT';
+		u.rate = 1.02;
+		const it = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('it'));
+		u.voice = it.find((v) => /premium|enhanced|natural|google/i.test(v.name)) ?? it[0] ?? null;
+		u.onend = () => {
+			this.speaking = false;
+			if (this.card === i) this.playCard(i);
+		};
+		u.onerror = () => (this.speaking = false);
+		this.speaking = true;
+		speechSynthesis.speak(u);
+	}
+
+	setVoice(on: boolean) {
+		this.voice = on;
+		prefs.set('voice', on);
+		if (!on) this.stopDemo();
+	}
+
+	openCards() {
+		this.setPlaying(false);
+		this.card = 0;
+		this.explainCard(0);
+	}
+
+	closeCards() {
+		this.stopDemo();
+		this.card = null;
+	}
+
 	noteOn(p: number, fromScreen: boolean) {
 		this.pressed.add(p);
 		if (this.soundOn || fromScreen) sound.play(p, 0.85);
+		if (this.card !== null) return; // reading the explanation: free play, nothing starts
 		if (!this.playing && !this.finished && this.song) this.setPlaying(true);
 		if (this.isLesson) return this.lessonNote(p);
 		const s = this.steps[this.stepIndex];

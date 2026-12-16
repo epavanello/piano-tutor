@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import LessonDoneDialog from '#lib/components/lesson-done-dialog.svelte';
+	import LessonIntro from '#lib/components/lesson-intro.svelte';
 	import LessonPanel from '#lib/components/lesson-panel.svelte';
 	import LibrarySheet from '#lib/components/library-sheet.svelte';
 	import PianoStage from '#lib/components/piano-stage.svelte';
@@ -49,6 +50,7 @@
 		<div class="relative size-full">
 			<PianoStage />
 			<LessonPanel />
+			<LessonIntro />
 			<ViewControls />
 		</div>
 	</main>

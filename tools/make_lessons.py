@@ -31,6 +31,7 @@ class Lesson:
         self.t = 1.0                     # battiti (1 di attacco)
         self.lesson, self.band, self.cues = [], [], []
         self.last = None                 # ultimo voicing (per "near")
+        self.cards, self.recaps = [], []  # spiegazioni prima della lezione, riepilogo alla fine
         random.seed(fname)
 
     # --- teoria ---
@@ -151,6 +152,28 @@ class Lesson:
             self.bass(pcs, beats, 55)
         self.t += beats
 
+    # --- storia: schede di spiegazione ---
+    def card(self, title, text, play=(), keys=()):
+        """Scheda mostrata prima della lezione. play: gruppi suonati uno dopo l'altro
+        (una lista = accordo); keys: tasti illuminati mentre la scheda è aperta."""
+        enc = lambda g: '+'.join(str(p) for p in (g if isinstance(g, (list, tuple)) else [g]))
+        o = []
+        if play: o.append('play=' + ','.join(enc(g) for g in play))
+        if keys: o.append('keys=' + '+'.join(str(p) for p in keys))
+        self.cards.append('@card|%s|%s|%s' % (title, text, ';'.join(o)))
+
+    def recap(self, *lines):
+        for t in lines: self.recaps.append('@recap|' + t)
+
+    def v(self, d, zone=(55, 72)):
+        """Voicing del grado d (per le schede)."""
+        return self.voicing(self.chord(d)[0], zone)
+
+    def scale_up(self, start=67):
+        p = start
+        while p % 12 != self.tonic: p += 1
+        return [p + i for i in MAJOR] + [p + 12]
+
     def save(self):
         m = mido.MidiFile(ticks_per_beat=480, charset='utf-8')
         for name, notes, metas in (('Lezione', self.lesson, True), ('Band', self.band, False)):
@@ -161,6 +184,7 @@ class Lesson:
                 ev.append((0, 0, mido.MetaMessage('set_tempo', tempo=mido.bpm2tempo(self.bpm))))
                 info = '|'.join(f'{k}={v}' for k, v in self.info.items())
                 ev.append((0, 0, mido.MetaMessage('text', text='@lesson|' + info)))
+                for txt in self.cards + self.recaps: ev.append((0, 0, mido.MetaMessage('text', text=txt)))
                 for t, txt in self.cues: ev.append((round(t * 480), 1, mido.MetaMessage('marker', text=txt)))
             for p, s, d, v, ch in notes:
                 ev.append((round(s * 480), 3, mido.Message('note_on', channel=ch, note=p, velocity=v)))
@@ -177,8 +201,12 @@ class Lesson:
 lessons = []
 def lesson(fname, goal, **kw):
     def deco(fn):
-        L = Lesson(fname, goal, **kw); fn(L); lessons.append(L.save()); return fn
+        L = Lesson(fname, goal, **kw)
+        STORY[fname[fname.index(' - ') + 3:][:2]](L)   # spiegazioni (numero della lezione)
+        fn(L); lessons.append(L.save()); return fn
     return deco
+
+from lesson_story import STORY
 
 
 # ───────────── 1 · Lettere ─────────────

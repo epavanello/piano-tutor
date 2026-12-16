@@ -43,6 +43,28 @@ struct Cue {
     }
 }
 
+/// Scheda di spiegazione prima della lezione: "@card|titolo|testo|play=55+59+62,67;keys=55+59+62".
+struct Card {
+    let title: String
+    let text: String
+    let play: [[UInt8]]     // gruppi suonati uno dopo l'altro (più note = accordo)
+    let keys: [UInt8]       // tasti illuminati mentre la scheda è aperta
+
+    init(_ text: String) {
+        let f = text.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        title = f.count > 0 ? f[0] : ""
+        self.text = f.count > 1 ? f[1] : ""
+        var o: [String: String] = [:]
+        for kv in (f.count > 2 ? f[2] : "").split(separator: ";") {
+            let p = kv.split(separator: "=", maxSplits: 1).map(String.init)
+            if p.count == 2 { o[p[0]] = p[1] }
+        }
+        let nums = { (s: String) in s.split(separator: "+").compactMap { UInt8($0) } }
+        play = (o["play"] ?? "").split(separator: ",").map { nums(String($0)) }.filter { !$0.isEmpty }
+        keys = nums(o["keys"] ?? "")
+    }
+}
+
 struct Song {
     let title: String
     let notes: [Note]   // ordinate per inizio
@@ -50,6 +72,8 @@ struct Song {
     let maxPitch: UInt8
     var cues: [Cue] = []                 // vuoto = brano normale
     var info: [String: String] = [:]     // lezione: key, goal, loop
+    var cards: [Card] = []               // spiegazioni prima di suonare
+    var recap: [String] = []             // "cosa hai imparato" a fine lezione
     var isLesson: Bool { !cues.isEmpty }
     var duration: Double { max(notes.map(\.end).max() ?? 0, (cues.last?.time ?? -2) + 2) }
 
@@ -136,12 +160,20 @@ struct Song {
         // Marker di lezione
         var cues: [Cue] = []
         var info: [String: String] = [:]
-        for (t, text) in metas.sorted(by: { $0.0 < $1.0 }) {
+        var cards: [Card] = []
+        var recap: [String] = []
+        // ordine stabile: a parità di tempo vale l'ordine nel file
+        let ordered = metas.enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }.map { $0.element }
+        for (t, text) in ordered {
             if text.hasPrefix("lesson|") {
                 for kv in text.dropFirst(7).split(separator: "|") {
                     let p = kv.split(separator: "=", maxSplits: 1).map(String.init)
                     if p.count == 2 { info[p[0]] = p[1] }
                 }
+            } else if text.hasPrefix("card|") {
+                cards.append(Card(String(text.dropFirst(5))))
+            } else if text.hasPrefix("recap|") {
+                recap.append(String(text.dropFirst(6)))
             } else if let c = Cue(time: t, text: text) {
                 cues.append(c)
             }
@@ -193,6 +225,6 @@ struct Song {
                     notes: notes,
                     minPitch: pitches.min() ?? 48,
                     maxPitch: pitches.max() ?? 72,
-                    cues: cues, info: info)
+                    cues: cues, info: info, cards: cards, recap: recap)
     }
 }

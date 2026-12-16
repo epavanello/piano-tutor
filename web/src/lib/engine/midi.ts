@@ -1,4 +1,5 @@
-// MIDI reader. Lessons carry "@mode|label|num|say|k=v;k=v" markers and "@lesson|key=G|goal=…"
+// MIDI reader. Lessons carry "@mode|label|num|say|k=v;k=v" markers, "@lesson|key=G|goal=…",
+// "@card|title|text|play=…;keys=…" explanation cards and "@recap|…" lines
 // text (see tools/make_lessons.py). Keep in step with PianoTutor/Tutor.swift.
 
 export type CueMode = 'exact' | 'pc' | 'seq' | 'chord' | 'word' | 'free' | 'listen';
@@ -25,6 +26,16 @@ export interface Note {
 	melody?: boolean;
 }
 
+/** Explanation card shown before a lesson: "@card|title|text|play=55+59+62,67;keys=55+59+62". */
+export interface Card {
+	title: string;
+	text: string;
+	/** groups played one after another; a group with several notes is a chord */
+	play: number[][];
+	/** keys lit while the card is open */
+	keys: number[];
+}
+
 export interface Song {
 	notes: Note[];
 	min: number;
@@ -34,6 +45,21 @@ export interface Song {
 	info: Record<string, string>;
 	isLesson: boolean;
 	scale: number[];
+	cards: Card[];
+	/** "what you learned" lines shown when the lesson ends */
+	recap: string[];
+}
+
+function parseCard(text: string): Card {
+	const [title = '', body = '', o = ''] = text.split('|');
+	const opts = Object.fromEntries(o.split(';').filter(Boolean).map((kv) => kv.split('=')));
+	const nums = (s?: string) => (s ? s.split('+').map(Number) : []);
+	return {
+		title,
+		text: body,
+		play: opts.play ? opts.play.split(',').map(nums) : [],
+		keys: nums(opts.keys)
+	};
 }
 
 const KEY_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -158,6 +184,8 @@ export function parseMidi(buf: ArrayBuffer): Song {
 	// lesson markers
 	const info: Record<string, string> = {};
 	const cues: Cue[] = [];
+	const cards: Card[] = [];
+	const recap: string[] = [];
 	const metas = tracks
 		.flatMap((t) => t.metas.map(([tk, txt]) => [sec(tk), txt] as const))
 		.sort((a, b) => a[0] - b[0]);
@@ -167,7 +195,9 @@ export function parseMidi(buf: ArrayBuffer): Song {
 				const i = kv.indexOf('=');
 				if (i > 0) info[kv.slice(0, i)] = kv.slice(i + 1);
 			}
-		} else {
+		} else if (txt.startsWith('card|')) cards.push(parseCard(txt.slice(5)));
+		else if (txt.startsWith('recap|')) recap.push(txt.slice(6));
+		else {
 			const c = parseCue(tm, txt);
 			if (c) cues.push(c);
 		}
@@ -233,6 +263,8 @@ export function parseMidi(buf: ArrayBuffer): Song {
 		cues,
 		info,
 		isLesson: cues.length > 0,
-		scale: [0, 2, 4, 5, 7, 9, 11].map((i) => (tonic + i) % 12)
+		scale: [0, 2, 4, 5, 7, 9, 11].map((i) => (tonic + i) % 12),
+		cards,
+		recap
 	};
 }
