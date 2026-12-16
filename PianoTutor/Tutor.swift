@@ -12,6 +12,7 @@ struct Step {
     let pitches: Set<UInt8>
     var cue: Cue? = nil          // lezioni: regola di verifica dello step
     var order: [UInt8] = []      // lezioni: note in ordine di tempo (per "seq")
+    var times: [Double] = []     // inizio di ogni nota di order: in "seq" il brano aspetta nota per nota
 }
 
 /// Motore "modalità attesa": il brano scorre e si ferma finché non suoni le note giuste.
@@ -175,7 +176,7 @@ final class Tutor: ObservableObject {
                 let c = cues[i]
                 let end = i + 1 < cues.count ? cues[i + 1].time : .infinity
                 let ns = song.notes.filter { $0.isRight && $0.start >= c.time - 0.01 && $0.start < end - 0.01 }
-                return Step(time: c.time, pitches: Set(ns.map(\.pitch)), cue: c, order: ns.map(\.pitch))
+                return Step(time: c.time, pitches: Set(ns.map(\.pitch)), cue: c, order: ns.map(\.pitch), times: ns.map(\.start))
             }
             return
         }
@@ -256,9 +257,15 @@ final class Tutor: ObservableObject {
 
     // MARK: ciclo per frame
 
+    /// Dove si ferma il brano per questo step: in "seq" sulla prossima nota da suonare, non sulla prima.
+    func waitAt(_ s: Step) -> Double {
+        guard s.cue?.mode == "seq", !s.times.isEmpty else { return s.time }
+        return s.times[min(seqPos, s.times.count - 1)]
+    }
+
     var isWaiting: Bool {
         isPlaying && stepIndex < steps.count && (steps[stepIndex].cue?.blocks ?? true)
-            && time >= steps[stepIndex].time - 0.0001
+            && time >= waitAt(steps[stepIndex]) - 0.0001
     }
 
     func tick(now: Date) {
@@ -279,7 +286,7 @@ final class Tutor: ObservableObject {
             stepIndex += 1
         }
         if stepIndex < steps.count {
-            t = min(t, steps[stepIndex].time)   // aspetta il giocatore
+            t = max(time, min(t, waitAt(steps[stepIndex])))   // aspetta il giocatore (senza mai tornare indietro)
         } else if let song, t > song.duration + 1, !endHandled {
             endHandled = true
             DispatchQueue.main.async { self.songEnded() }
@@ -342,7 +349,7 @@ final class Tutor: ObservableObject {
         guard stepIndex < steps.count else { return [] }
         let s = steps[stepIndex]
         if let c = s.cue {
-            guard hints, c.hint, c.blocks, s.time - time <= lessonTolerance else { return [] }
+            guard hints, c.hint, c.blocks, waitAt(s) - time <= lessonTolerance else { return [] }
             switch c.mode {
             case "seq": return seqPos < s.order.count ? [s.order[seqPos]] : []
             case "word": return []
@@ -418,7 +425,7 @@ final class Tutor: ObservableObject {
     /// Step da mostrare a schermo: quello che aspetta, oppure quello in corso (free/listen).
     var cueStep: Step? {
         guard isLesson, !steps.isEmpty else { return nil }
-        if stepIndex < steps.count, steps[stepIndex].time - time <= lessonTolerance { return steps[stepIndex] }
+        if stepIndex < steps.count, waitAt(steps[stepIndex]) - time <= lessonTolerance { return steps[stepIndex] }
         let i = Self.lowerBound(steps.count) { steps[$0].time > time + 0.001 } - 1
         return i >= 0 ? steps[i] : steps[0]
     }
@@ -476,7 +483,7 @@ final class Tutor: ObservableObject {
         // Step che non blocca in corso (improvvisa / ascolta)?
         let i = Self.lowerBound(steps.count) { steps[$0].time > time + 0.001 } - 1
         let blockingNear = stepIndex < steps.count && (steps[stepIndex].cue?.blocks ?? true)
-            && steps[stepIndex].time - time <= lessonTolerance
+            && waitAt(steps[stepIndex]) - time <= lessonTolerance
         if !blockingNear, i >= 0, let c = steps[i].cue, !c.blocks {
             if c.mode == "free" {
                 if scale.contains(pc) { flash[p] = true; hits += 1 } else { wrong(p, "\(noteName(pc)) è fuori dalla scala") }

@@ -20,6 +20,8 @@ export interface Step {
 	pitches: Set<number>;
 	cue?: Cue;
 	order: number[];
+	/** start time of each note in `order` ("seq": the song waits note by note) */
+	times?: number[];
 }
 
 export interface Message {
@@ -174,7 +176,8 @@ export class Tutor {
 					time: c.time,
 					pitches: new Set(ns.map((n) => n.pitch)),
 					cue: c,
-					order: ns.map((n) => n.pitch)
+					order: ns.map((n) => n.pitch),
+					times: ns.map((n) => n.start)
 				};
 			});
 			return;
@@ -273,7 +276,8 @@ export class Tutor {
 		)
 			si++;
 		if (si !== this.stepIndex) this.stepIndex = si;
-		if (si < this.steps.length) t = Math.min(t, this.steps[si].time);
+		// never rewinds: after a wrong note in a "seq" the song just waits where it is
+		if (si < this.steps.length) t = Math.max(this.time, Math.min(t, this.waitAt(this.steps[si])));
 		else if (t > song.duration + 1 && !this.endHandled) {
 			this.endHandled = true;
 			this.time = t;
@@ -308,16 +312,22 @@ export class Tutor {
 		}
 	}
 
+	/** where the song stops for this step: for "seq" at the next note to play, not at the first one */
+	waitAt(s: Step): number {
+		if (s.cue?.mode === 'seq' && s.times?.length) return s.times[Math.min(this.seqPos, s.times.length - 1)];
+		return s.time;
+	}
+
 	get waiting() {
 		const s = this.steps[this.stepIndex];
-		return this.playing && !!s && (!s.cue || s.cue.blocks) && this.time >= s.time - 1e-4;
+		return this.playing && !!s && (!s.cue || s.cue.blocks) && this.time >= this.waitAt(s) - 1e-4;
 	}
 
 	get expected(): Set<number> {
 		const s = this.steps[this.stepIndex];
 		if (!s) return new Set();
 		if (s.cue) {
-			if (!this.hints || !s.cue.hint || !s.cue.blocks || s.time - this.time > this.lessonTol)
+			if (!this.hints || !s.cue.hint || !s.cue.blocks || this.waitAt(s) - this.time > this.lessonTol)
 				return new Set();
 			if (s.cue.mode === 'seq')
 				return new Set(this.seqPos < s.order.length ? [s.order[this.seqPos]] : []);
@@ -331,7 +341,7 @@ export class Tutor {
 	cueStep = $derived.by(() => {
 		if (!this.isLesson || !this.steps.length) return null;
 		const s = this.steps[this.stepIndex];
-		if (s && s.time - this.time <= this.lessonTol) return s;
+		if (s && this.waitAt(s) - this.time <= this.lessonTol) return s;
 		const i = lowerBound(this.steps, (x) => x.time > this.time + 0.001) - 1;
 		return i >= 0 ? this.steps[i] : this.steps[0];
 	});
@@ -389,7 +399,7 @@ export class Tutor {
 		// a non-blocking step in progress (improvise / listen)?
 		const i = lowerBound(st, (x) => x.time > this.time + 0.001) - 1;
 		const cur = st[this.stepIndex];
-		const near = !!cur && cur.cue!.blocks && cur.time - this.time <= this.lessonTol;
+		const near = !!cur && cur.cue!.blocks && this.waitAt(cur) - this.time <= this.lessonTol;
 		if (!near && i >= 0 && !st[i].cue!.blocks) {
 			if (st[i].cue!.mode === 'free') {
 				if (this.song!.scale.includes(pc)) {
