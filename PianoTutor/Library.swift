@@ -28,6 +28,7 @@ struct LibraryItem: Identifiable {
 
 struct LibraryView: View {
     let current: String
+    let done: [String: Int]              // lezioni completate: nome file → minimo di errori
     let onPick: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var importing = false
@@ -35,8 +36,20 @@ struct LibraryView: View {
     var body: some View {
         let items = LibraryItem.all
         let sections = items.map(\.section).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let lessons = items.filter { $0.section.first?.isNumber == true }
+        let isDone = { (i: LibraryItem) in done[i.url.lastPathComponent] != nil }
+        // dove sei: la prima non fatta dopo la più avanzata completata
+        let furthest = lessons.lastIndex(where: isDone) ?? -1
+        let resume = lessons.dropFirst(furthest + 1).first ?? lessons.first { !isDone($0) }
         NavigationStack {
             List {
+                Section("Lezioni completate: \(lessons.filter(isDone).count) di \(lessons.count)") {
+                    if let resume {
+                        Button { onPick(resume.url); dismiss() } label: {
+                            Label((furthest < 0 ? "Inizia: " : "Continua: ") + resume.title, systemImage: "play.fill")
+                        }
+                    }
+                }
                 ForEach(sections, id: \.self) { sec in
                     Section(sec.first?.isNumber == true ? "Lezione " + sec : sec) {
                         ForEach(items.filter { $0.section == sec }) { item in
@@ -49,7 +62,11 @@ struct LibraryView: View {
                                         .foregroundStyle(lesson ? .orange : sec == "Bambini" ? .yellow : .blue)
                                     Text(item.title).foregroundStyle(.primary)
                                     Spacer()
-                                    if item.title == current { Image(systemName: "checkmark").foregroundStyle(.green) }
+                                    if let errors = done[item.url.lastPathComponent] {
+                                        Text(errors == 0 ? "senza errori" : "✗ \(errors)").font(.caption).foregroundStyle(.secondary)
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                    }
+                                    if item.title == current { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.blue) }
                                 }
                             }
                         }

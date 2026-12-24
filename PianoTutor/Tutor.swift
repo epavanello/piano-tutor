@@ -7,6 +7,10 @@ enum Hand: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private let italianLetters: [Character: String] = ["C": "Do", "D": "Re", "E": "Mi", "F": "Fa", "G": "Sol", "A": "La", "B": "Si"]
+/// "F♯" → "Fa♯"
+func italian(_ n: String) -> String { (n.first.flatMap { italianLetters[$0] } ?? "") + n.dropFirst() }
+
 struct Step {
     let time: Double
     let pitches: Set<UInt8>
@@ -32,6 +36,8 @@ final class Tutor: ObservableObject {
     @Published var hints = true            // lezioni: illumina i tasti e mostra le note che scendono
     @Published var card: Int?              // lezioni: scheda di spiegazione aperta (nil = nessuna)
     @Published var voice = UserDefaults.standard.object(forKey: "voice") as? Bool ?? true { didSet { UserDefaults.standard.set(voice, forKey: "voice"); if !voice { stopDemo() } } }
+    /// Lezioni completate: nome file → minimo di errori
+    @Published private(set) var done = UserDefaults.standard.dictionary(forKey: "done") as? [String: Int] ?? [:]
     @Published private(set) var speaking = false
     private(set) var demoKeys = Set<UInt8>()           // note della demo che suonano adesso (letto dal Canvas)
     private var demoItems: [DispatchWorkItem] = []
@@ -295,12 +301,20 @@ final class Tutor: ObservableObject {
         playAuto(upTo: t)
     }
 
+    private func markDone() {
+        // scorrere fino in fondo senza suonare non conta
+        guard isLesson, hits > 0, let f = currentURL?.lastPathComponent else { return }
+        done[f] = min(done[f] ?? .max, misses)
+        UserDefaults.standard.set(done, forKey: "done")
+    }
+
     private func songEnded() {
         if song?.info["loop"] == "ramp" {
             // Lento per andare veloce: 2 giri puliti → +5% di velocità, un errore → si resta lì
             cleanRuns = misses == 0 ? cleanRuns + 1 : 0
             if cleanRuns >= 2 {
                 cleanRuns = 0
+                markDone()                  // questa lezione gira all'infinito: il traguardo sono 2 giri puliti
                 speed = min(speed + 0.05, 1.2)
                 say("2 giri puliti: velocità \(Int(speed * 100))%", true)
             } else {
@@ -311,6 +325,7 @@ final class Tutor: ObservableObject {
         } else {
             isPlaying = false
             finished = true
+            markDone()
             if isLesson { say("Lezione completata! ✓\(hits) ✗\(misses)", true) }
         }
     }
@@ -401,7 +416,9 @@ final class Tutor: ObservableObject {
         guard let i = i ?? card, let c = song?.cards[safe: i] else { return }
         guard voice else { return playCard(i) }
         speaking = true
-        narrator.speak("\(c.title). \(c.text)") { [weak self] in
+        let text = "\(c.title). \(c.text)"
+            .replacingOccurrences(of: "♯", with: " diesis").replacingOccurrences(of: "♭", with: " bemolle")
+        narrator.speak(text) { [weak self] in
             guard let self else { return }
             self.speaking = false
             if self.card == i { self.playCard(i) }
@@ -451,6 +468,24 @@ final class Tutor: ObservableObject {
         return (song?.info["key"] == "F" ? flat : sharp)[((pc % 12) + 12) % 12]
     }
 
+    /// "G (Sol)"
+    func bothNames(_ pc: Int) -> String { let n = noteName(pc); return "\(n) (\(italian(n)))" }
+
+    /// Significato in italiano dei simboli dello step: "La minore: La – Do – Mi · parte dalla 2ª nota della scala di Sol"
+    func explain(_ c: Cue) -> String? {
+        guard c.opts["reveal"] == nil else { return nil }        // lì il nome è la risposta
+        var root = c.label
+        let quality = root.last == "m" ? "minore" : root.last == "°" ? "diminuito" : "maggiore"
+        if quality != "maggiore" { root.removeLast() }
+        guard let pc = (0..<12).first(where: { noteName($0) == root }) else { return nil }
+        let name = italian(root)
+        let place = scale.firstIndex(of: pc).map { "\($0 + 1)ª nota della scala di \(italian(song?.info["key"] ?? "C"))" }
+        if c.mode == "exact" || c.mode == "pc" { return name + (place.map { " · " + $0 } ?? "") }
+        let steps = quality == "minore" ? [0, 3, 7] : quality == "diminuito" ? [0, 3, 6] : [0, 4, 7]
+        let notes = steps.map { italian(noteName(pc + $0)) }.joined(separator: " – ")
+        return "\(name) \(quality): \(notes)" + (place.map { " · parte dalla " + $0 } ?? "")
+    }
+
     /// Le 7 triadi della tonalità: classi di nota, nome e numero.
     private var triads: [(pcs: Set<Int>, name: String)] {
         let s = scale
@@ -486,7 +521,7 @@ final class Tutor: ObservableObject {
             && waitAt(steps[stepIndex]) - time <= lessonTolerance
         if !blockingNear, i >= 0, let c = steps[i].cue, !c.blocks {
             if c.mode == "free" {
-                if scale.contains(pc) { flash[p] = true; hits += 1 } else { wrong(p, "\(noteName(pc)) è fuori dalla scala") }
+                if scale.contains(pc) { flash[p] = true; hits += 1 } else { wrong(p, "\(bothNames(pc)) è fuori dalla scala") }
             } else {
                 wrong(p, "Shh: ascolta, poi tocca a te")
             }
@@ -503,15 +538,15 @@ final class Tutor: ObservableObject {
             if satisfied.isSuperset(of: s.pitches) { pass(c, "Giusto!") }
 
         case "pc":
-            guard target.contains(pc) else { return wrong(p, "Quello è \(noteName(pc))") }
+            guard target.contains(pc) else { return wrong(p, "Quello è \(bothNames(pc))") }
             flash[p] = true
-            pass(c, "Giusto: \(noteName(pc))")
+            pass(c, "Giusto: \(bothNames(pc))")
 
         case "seq":
             guard seqPos < s.order.count else { return }
             guard pc == Int(s.order[seqPos]) % 12 else {
                 seqPos = 0
-                return wrong(p, "Ricomincia da \(noteName(Int(s.order[0]) % 12))")
+                return wrong(p, "Ricomincia da \(bothNames(Int(s.order[0]) % 12))")
             }
             flash[p] = true
             seqPos += 1
@@ -532,7 +567,7 @@ final class Tutor: ObservableObject {
             let now = Date()
             guard target.contains(pc) else {
                 recent = []
-                return wrong(p, "\(noteName(pc)) non è nella parola \(c.label)")
+                return wrong(p, "\(bothNames(pc)) non è nella parola \(c.label)")
             }
             flash[p] = true
             recent = recent.filter { now.timeIntervalSince($0.at) < 1.0 } + [(p, now)]
@@ -543,7 +578,7 @@ final class Tutor: ObservableObject {
                 return say("Accordo giusto, ma suonalo nella zona arancione", false)
             }
             if let b = c.opts["bass"].flatMap({ Int($0) }), Int(voicing[0]) % 12 != b {
-                return say("Giusto, ma con \(noteName(b)) in basso", false)
+                return say("Giusto, ma con \(bothNames(b)) in basso", false)
             }
             if c.opts["unique"] != nil {
                 guard !usedVoicings.contains(voicing) else { return say("Già fatto così: cambia rivolto o zona", false) }
@@ -554,7 +589,7 @@ final class Tutor: ObservableObject {
                 if far { return say("Giusto, ma muovi meno le dita (max 3 semitoni)", false) }
             }
             lastVoicing = voicing
-            pass(c, "Giusto! Con \(noteName(Int(voicing[0]) % 12)) in basso")
+            pass(c, "Giusto! Con \(bothNames(Int(voicing[0]) % 12)) in basso")
         }
     }
 }

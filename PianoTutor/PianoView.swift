@@ -54,6 +54,7 @@ struct Keyboard {
     }
 }
 
+let letterNames = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "G♯", "A", "B♭", "B"]
 let noteNames = ["Do", "Do♯", "Re", "Mi♭", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "Si♭", "Si"]
 let rightColor = Color(red: 0.35, green: 0.85, blue: 0.45)
 let leftColor = Color(red: 0.35, green: 0.6, blue: 1.0)
@@ -146,7 +147,7 @@ struct ContentView: View {
         }
         .background(Color(white: 0.08))
         .sheet(isPresented: $importing) {
-            LibraryView(current: tutor.title) { tutor.load(url: $0) }
+            LibraryView(current: tutor.title, done: tutor.done) { tutor.load(url: $0) }
         }
     }
 
@@ -298,7 +299,8 @@ struct ContentView: View {
             ctx.stroke(Path(roundedRect: r.insetBy(dx: lw / 2, dy: lw / 2), cornerRadius: 3),
                        with: .color(nextAmber.opacity(pulse)), lineWidth: lw)
             let d = min(r.width * 0.36, 12)
-            ctx.fill(Path(ellipseIn: CGRect(x: r.midX - d / 2, y: r.maxY - min(r.width * 0.45, 14) - d / 2, width: d, height: d)),
+            let up = labelHeight(r.width, black: Keyboard.isBlack(p))       // subito sopra le scritte
+            ctx.fill(Path(ellipseIn: CGRect(x: r.midX - d / 2, y: r.maxY - max(up, lw + 4) - 2 - d, width: d, height: d)),
                      with: .color(nextAmber))
         }
         for p in Keyboard.lowest...Keyboard.highest where !Keyboard.isBlack(p) && kb.onScreen(p) {
@@ -306,10 +308,6 @@ struct ContentView: View {
             let r = CGRect(x: s.x + 0.5, y: rollH, width: s.w - 1, height: keyH - 2)
             ctx.fill(Path(roundedRect: r, cornerRadius: 3), with: .color(keyColor(p, black: false)))
             ring(p, r)
-            if p % 12 == 0 && s.w > 16 {
-                ctx.draw(Text("Do\(p / 12 - 1)").font(.system(size: 10)).foregroundColor(.gray),
-                         at: CGPoint(x: r.midX, y: r.maxY - 10))
-            }
         }
         for p in Keyboard.lowest...Keyboard.highest where Keyboard.isBlack(p) && kb.onScreen(p) {
             let s = kb.span(p)
@@ -318,9 +316,53 @@ struct ContentView: View {
             ring(p, r)
         }
         if tutor.isLesson { drawLesson(ctx: ctx, kb: kb, size: size, rollH: rollH, keyH: keyH) }
+        drawLabels(ctx: ctx, kb: kb, rollH: rollH, keyH: keyH)
     }
 
-    /// Lezioni: zona arancione, numeri della scala sui tasti, pannello con parola/numero/consiglio.
+    // Scritte in fondo a ogni tasto: numero nella scala (lezioni), lettera, nome italiano.
+    private func labelSizes(_ w: CGFloat, black: Bool) -> (main: CGFloat, small: CGFloat) {
+        black ? (min(14, w * 0.56), w < 22 ? 0 : min(12, w * 0.36)) : (min(16, w * 0.46), min(12, w * 0.36))
+    }
+
+    /// Lezioni senza aiuto: tasti nudi, come su un piano vero (le schede di spiegazione le tengono).
+    private func showLabels(_ w: CGFloat) -> Bool {
+        w > 12 && (!tutor.isLesson || tutor.hints || tutor.card != nil)
+    }
+
+    private func labelHeight(_ w: CGFloat, black: Bool) -> CGFloat {
+        guard showLabels(w) else { return 0 }
+        let z = labelSizes(w, black: black)
+        return 6 + z.small * 1.15 + z.main * (tutor.isLesson ? 2.15 : 1.1)
+    }
+
+    private func drawLabels(ctx: GraphicsContext, kb: Keyboard, rollH: CGFloat, keyH: CGFloat) {
+        for p in Keyboard.lowest...Keyboard.highest where kb.onScreen(p) {
+            let s = kb.span(p), black = Keyboard.isBlack(p)
+            guard showLabels(s.w) else { continue }
+            let z = labelSizes(s.w, black: black)
+            let degree = tutor.isLesson ? tutor.scale.firstIndex(of: p % 12) : nil
+            let name = tutor.isLesson ? tutor.noteName(p) : letterNames[p % 12]
+            let alpha = tutor.isLesson && degree == nil ? 0.4 : 1.0     // fuori dalla scala: in secondo piano
+            let x = s.x + s.w / 2
+            var y = rollH + (black ? keyH * 0.62 : keyH - 2) - 4
+            if z.small > 0 {
+                ctx.draw(Text(italian(name)).font(.system(size: z.small, weight: .medium))
+                            .foregroundColor(Color(white: black ? 0.84 : 0.33).opacity(alpha)),
+                         at: CGPoint(x: x, y: y - z.small * 0.5))
+                y -= z.small * 1.15
+            }
+            ctx.draw(Text(name).font(.system(size: z.main, weight: .bold))
+                        .foregroundColor((black ? Color.white : Color(white: 0.1)).opacity(alpha)),
+                     at: CGPoint(x: x, y: y - z.main * 0.5))
+            if let degree {
+                ctx.draw(Text("\(degree + 1)").font(.system(size: z.main, weight: .bold))
+                            .foregroundColor(black ? lessonBlue : Color(red: 0.01, green: 0.52, blue: 0.78)),
+                         at: CGPoint(x: x, y: y - z.main * 1.6))
+            }
+        }
+    }
+
+    /// Lezioni: zona arancione, pannello con parola/numero/consiglio.
     private func drawLesson(ctx: GraphicsContext, kb: Keyboard, size: CGSize, rollH: CGFloat, keyH: CGFloat) {
         let cue = tutor.cueStep?.cue
         if let z = cue?.zone {
@@ -330,16 +372,6 @@ struct ContentView: View {
             ctx.fill(Path(CGRect(x: x0, y: rollH - 26, width: x1 - x0, height: 22)), with: .color(lessonOrange))
             ctx.draw(Text("zona").font(.system(size: 13, weight: .heavy)).foregroundColor(.white),
                      at: CGPoint(x: (x0 + x1) / 2, y: rollH - 15))
-        }
-        // numero della scala su ogni tasto (1…7)
-        let scale = tutor.scale
-        for p in Keyboard.lowest...Keyboard.highest where kb.onScreen(p) {
-            guard let d = scale.firstIndex(of: p % 12) else { continue }
-            let s = kb.span(p), black = Keyboard.isBlack(p)
-            guard s.w > 12 else { continue }
-            ctx.draw(Text("\(d + 1)").font(.system(size: min(15, s.w * 0.5), weight: .bold, design: .rounded))
-                        .foregroundColor(black ? Color.white.opacity(0.8) : lessonBlue),
-                     at: CGPoint(x: s.x + s.w / 2, y: rollH + (black ? keyH * 0.62 - 10 : keyH - 26)))
         }
         // pannello (nascosto mentre leggi la spiegazione)
         guard let cue, tutor.card == nil else { return }
@@ -353,6 +385,11 @@ struct ContentView: View {
         let num = Text("  " + cue.num).font(.system(size: 36, weight: .bold, design: .rounded)).foregroundColor(numColor(cue.num))
         ctx.draw(Text("\(big)\(num)"), at: CGPoint(x: x, y: y), anchor: .topLeading)
         y += 70
+        if let meaning = tutor.explain(cue) {
+            ctx.draw(Text(meaning).font(.system(size: 15)).foregroundColor(.white.opacity(0.75)),
+                     at: CGPoint(x: x, y: y), anchor: .topLeading)
+            y += 22
+        }
         ctx.draw(Text(cue.say).font(.system(size: 19, weight: .semibold)).foregroundColor(.white),
                  at: CGPoint(x: x, y: y), anchor: .topLeading)
         y += 28
