@@ -29,6 +29,8 @@ Altre opzioni: `nohint` (niente note che scendono né tasti illuminati), `reveal
 **Guida**: ambra piena = posizione suggerita, ambra tenue e corsie fantasma = altre ottave valide. Dopo la prima nota
 la guida si sposta dove stai suonando. Gli esempi delle schede scendono come nell'esercizio (viola).
 
+**Avanti senza schermo**: l'ultimo tasto a destra della tastiera MIDI scorre le schede, avvia la lezione e passa alla successiva.
+
 `loop=ramp`: il brano ricomincia da solo; 2 giri senza errori → +5% di velocità.
 
 A schermo: parola grande + numero colorato (blu maggiori, viola minori, arancio il 5), frase, step, commento,

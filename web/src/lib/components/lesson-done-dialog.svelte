@@ -61,5 +61,8 @@
 				<Button size="lg" onclick={next}>Next lesson <ArrowRight /></Button>
 			{/if}
 		</Dialog.Footer>
+		{#if library.hasNext && T.midiDevices.length}
+			<p class="text-xs text-muted-foreground">Last key on the right of your piano = next lesson</p>
+		{/if}
 	</Dialog.Content>
 </Dialog.Root>
