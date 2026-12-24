@@ -9,7 +9,7 @@ Ogni lezione è un MIDI con:
 Modi: exact (note esatte), pc (lettera in qualsiasi ottava), seq (note una alla volta in ordine),
       chord (accordo in qualsiasi ottava/rivolto; opzioni zone=lo-hi, bass=pc, unique, near),
       word (un accordo qualsiasi della tonalità), free (improvvisa: conta le note in scala),
-      listen (ascolta, non suonare). nohint nasconde l'aiuto.
+      listen (ascolta, non suonare). nohint nasconde l'aiuto e le note della band.
 """
 import mido, os, random, re
 
@@ -156,8 +156,8 @@ class Lesson:
         self.cue('word', '?', '', say, nohint=1, **o)
         self.t += 2
 
-    def listen(self, chords, beats=2, say='Ascolta, non suonare', melody=None, label='♪'):
-        self.cue('listen', label, '', say)
+    def listen(self, chords, beats=2, say='Ascolta, non suonare', melody=None, label='♪', **o):
+        self.cue('listen', label, '', say, **o)
         for d in chords:
             pcs = self.chord(d)[0] if isinstance(d, int) else d
             self.play(self.voicing(pcs, (55, 67)), beats, band=True, vel=70)
@@ -374,10 +374,10 @@ def _(L):
 @lesson('5 Frasi - 22 Indovina la frase', 'Ascolta la frase e ripetila senza aiuti: trova le parole a orecchio.')
 def _(L):
     for ds in ([1, 5, 6, 4], [1, 4, 5, 1], [6, 4, 1, 5]):
-        L.listen(ds, 2, 'Ascolta bene…')
+        L.listen(ds, 2, 'Ascolta bene…', nohint=1)
         for i, d in enumerate(ds):
             pcs, name, num = L.chord(d)
-            L.block(d, f'Parola {i + 1} di 4: quale hai sentito?', nohint=1, reveal=f'{num} = {name}')
+            L.block((pcs, '?', ''), f'Parola {i + 1} di 4: quale hai sentito?', nohint=1, reveal=f'{num} = {name}')
 
 
 # ───────────── 6 · Orecchio ─────────────
@@ -425,7 +425,7 @@ def _(L):
     for ds in ([1, 5, 6, 4], [1, 4, 5, 1], [6, 4, 1, 5]):
         for d in ds:
             pcs, name, num = L.chord(d)
-            L.block(d, 'Tocca a te: come vuoi', nohint=1, reveal=f'{num} = {name}')
+            L.block((pcs, num, ''), 'Tocca a te: come vuoi', nohint=1, reveal=f'{num} = {name}')
 
 @lesson('8 Freestyle - 30 Domanda e risposta', 'La band fa una domanda di 4 note, tu rispondi con 4 note tue.', bpm=76)
 def _(L):

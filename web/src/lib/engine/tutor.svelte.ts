@@ -283,7 +283,7 @@ export class Tutor {
 		)
 			si++;
 		if (si !== this.stepIndex) this.stepIndex = si;
-		// never rewinds: after a wrong note in a "seq" the song just waits where it is
+		// never rewinds
 		if (si < this.steps.length) t = Math.max(this.time, Math.min(t, this.waitAt(this.steps[si])));
 		else if (t > song.duration + 1 && !this.endHandled) {
 			this.endHandled = true;
@@ -366,9 +366,9 @@ export class Tutor {
 	});
 
 	isHidden(n: Note) {
-		// help off, or a "nohint" step
-		if (!this.isLesson || !n.right) return false;
-		if (!this.hints) return true;
+		// help off, or a "nohint" step (there the band's notes would give the answer away too)
+		if (!this.isLesson) return false;
+		if (n.right && !this.hints) return true;
 		const i = lowerBound(this.steps, (x) => x.time > n.start + 0.001) - 1;
 		return i >= 0 && !this.steps[i].cue!.hint;
 	}
@@ -470,8 +470,8 @@ export class Tutor {
 			case 'seq':
 				if (this.seqPos >= cur.order.length) return;
 				if (pc !== cur.order[this.seqPos] % 12) {
-					this.seqPos = 0;
-					return this.wrong(p, `Ricomincia da ${this.bothNames(cur.order[0] % 12)}`);
+					// keep the place: the song is waiting on this note, so it's the one to play next
+					return this.wrong(p, `Riprova: ora ${this.bothNames(cur.order[this.seqPos] % 12)}`);
 				}
 				this.flash[p] = true;
 				this.seqPos++;
@@ -633,7 +633,7 @@ export class Tutor {
 
 	get glow() {
 		const g = new Map<number, RGB>();
-		for (const n of this.autoActive) if (!n.drum) g.set(n.pitch, n.right ? RIGHT : LEFT);
+		for (const n of this.autoActive) if (!n.drum && !this.isHidden(n)) g.set(n.pitch, n.right ? RIGHT : LEFT);
 		for (const p of this.pressed) {
 			const right =
 				this.hand === 'left'
