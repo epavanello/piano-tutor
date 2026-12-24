@@ -55,7 +55,7 @@ final class Tutor: ObservableObject {
     private(set) var flash: [UInt8: Bool] = [:]     // ultima pressione: giusta/sbagliata
     private var lastTick: Date?
     private var autoIndex = 0                       // prossima nota da suonare in automatico
-    private var autoActive: [(pitch: UInt8, end: Double, isRight: Bool, drum: Bool)] = []
+    private var autoActive: [(pitch: UInt8, end: Double, isRight: Bool, drum: Bool, hidden: Bool)] = []
     private var endHandled = false
     let effects = Effects()
     var scrollVelocity: Double = 0
@@ -76,7 +76,7 @@ final class Tutor: ObservableObject {
     /// Tasti che "brillano" adesso: quelli premuti e quelli suonati in automatico.
     var glow: [Int: Color] {
         var g: [Int: Color] = [:]
-        for a in autoActive where !a.drum { g[Int(a.pitch)] = (a.isRight ? rightColor : leftColor) }
+        for a in autoActive where !a.drum && !a.hidden { g[Int(a.pitch)] = (a.isRight ? rightColor : leftColor) }
         for p in pressed {
             let right = hand == .left ? false : (hand == .right || hand == .melody ? true : Int(p) >= 60)
             g[Int(p)] = (flash[p] ?? true) ? (right ? rightColor : leftColor) : .red
@@ -241,7 +241,7 @@ final class Tutor: ObservableObject {
             let n = notes[autoIndex]
             if !isPractice(n) {
                 sound.play(n.pitch, velocity: n.isDrum ? 60 : 75, drum: n.isDrum)
-                autoActive.append((n.pitch, n.end, n.isRight, n.isDrum))
+                autoActive.append((n.pitch, n.end, n.isRight, n.isDrum, isHidden(n)))
             }
             autoIndex += 1
         }
@@ -452,10 +452,10 @@ final class Tutor: ObservableObject {
         return (steps.firstIndex { $0.time == s.time } ?? 0) + 1
     }
 
-    /// Lezioni: nota da non mostrare (aiuto spento o step "nohint").
+    /// Lezioni: nota da non mostrare (aiuto spento o step "nohint": lì anche la band svelerebbe la risposta).
     func isHidden(_ n: Note) -> Bool {
-        guard isLesson, n.isRight else { return false }
-        if !hints { return true }
+        guard isLesson else { return false }
+        if n.isRight && !hints { return true }
         let i = Self.lowerBound(steps.count) { steps[$0].time > n.start + 0.001 } - 1
         return i >= 0 && steps[i].cue?.hint == false
     }
@@ -545,8 +545,8 @@ final class Tutor: ObservableObject {
         case "seq":
             guard seqPos < s.order.count else { return }
             guard pc == Int(s.order[seqPos]) % 12 else {
-                seqPos = 0
-                return wrong(p, "Ricomincia da \(bothNames(Int(s.order[0]) % 12))")
+                // si resta sulla nota che il brano sta aspettando
+                return wrong(p, "Riprova: ora \(bothNames(Int(s.order[seqPos]) % 12))")
             }
             flash[p] = true
             seqPos += 1
