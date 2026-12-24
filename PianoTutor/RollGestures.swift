@@ -13,7 +13,7 @@ struct RollGestures: UIViewRepresentable {
     func makeUIView(context: Context) -> TouchStopView {
         let v = TouchStopView()
         let c = context.coordinator
-        v.onTouchDown = { [weak c] in c?.tutor?.scrollVelocity = 0; c?.tutor?.maxFrameGap = 0 }
+        v.onTouchDown = { [weak c] in c?.tutor?.scrollVelocity = 0; c?.tutor?.stopPan(); c?.tutor?.maxFrameGap = 0 }
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinch(_:)))
         let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pan(_:)))
         pan.maximumNumberOfTouches = 1

@@ -114,7 +114,19 @@ struct ContentView: View {
         }
         .overlay(alignment: .top) {
             if let i = tutor.card, let cards = tutor.song?.cards, i < cards.count {
-                CardView(tutor: tutor, card: cards[i], index: i, count: cards.count)
+                Group {
+                    if tutor.demo != nil {                  // l'esempio sta scendendo: fagli spazio
+                        HStack {
+                            Text(cards[i].title).font(.subheadline.bold()).lineLimit(1)
+                            Spacer()
+                            Button { tutor.stopDemo() } label: { Label("Testo", systemImage: "text.alignleft") }.buttonStyle(.bordered)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: 560)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    } else {
+                        CardView(tutor: tutor, card: cards[i], index: i, count: cards.count)
+                    }
+                }
                     .padding(.horizontal, 12).padding(.top, 52)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .id(i)
@@ -134,6 +146,8 @@ struct ContentView: View {
                         .padding(12)
                         .background(cardViolet.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                     }
+                    Button { tutor.practice() } label: { Label("Continua ad allenarti", systemImage: "infinity") }
+                        .buttonStyle(.bordered).tint(.orange)
                     HStack(spacing: 12) {
                         Button { tutor.restart(); tutor.isPlaying = true } label: { Label("Ripeti", systemImage: "arrow.counterclockwise") }
                             .buttonStyle(.bordered)
@@ -167,6 +181,11 @@ struct ContentView: View {
                     Label(tutor.hints ? "Aiuto" : "Senza aiuto", systemImage: tutor.hints ? "lightbulb.fill" : "lightbulb.slash")
                 }
                 .tint(tutor.hints ? .yellow : .gray)
+                if tutor.song?.info["loop"] != "ramp" {
+                    Button { tutor.endless.toggle() } label: { Image(systemName: "infinity") }
+                        .tint(tutor.endless ? .orange : .gray)
+                        .accessibilityLabel("Allenamento infinito")
+                }
             } else {
             Picker("Parte", selection: $tutor.hand) {
                 Label("Melodia (1 dito)", systemImage: "hand.point.up.left").tag(Hand.melody)
@@ -229,15 +248,26 @@ struct ContentView: View {
         }
 
         // Note che scendono
-        if let song = tutor.song {
+        if let demo = tutor.demo {
+            drawDemo(demo, ctx: ctx, kb: kb, rollH: rollH)
+        } else if let song = tutor.song {
             for n in song.notes {
                 if n.end < t { continue }
                 if n.start > t + tutor.lookAhead { break }
                 if n.isDrum || tutor.isHidden(n) { continue }
-                guard kb.onScreen(Int(n.pitch)) else { continue }
-                let s = kb.span(Int(n.pitch))
+                let (pitch, ghosts) = tutor.lanes(n)
                 let yBottom = min(rollH, rollH - (n.start - t) * pps)
                 let yTop = rollH - (n.end - t) * pps
+                // stessa nota, altre ottave: vanno bene uguale
+                for p in ghosts where kb.onScreen(p) {
+                    let g = kb.span(p)
+                    let path = Path(roundedRect: CGRect(x: g.x + 2, y: yTop, width: g.w - 4, height: max(yBottom - yTop - 1, 4)),
+                                    cornerRadius: min(g.w / 2.5, 6))
+                    ctx.fill(path, with: .color(nextAmber.opacity(0.13)))
+                    ctx.stroke(path, with: .color(nextAmber.opacity(0.35)), lineWidth: 1)
+                }
+                guard kb.onScreen(pitch) else { continue }
+                let s = kb.span(pitch)
                 let rect = CGRect(x: s.x + 1.5, y: yTop, width: s.w - 3, height: max(yBottom - yTop - 1, 4))
                 let practice = tutor.isPractice(n) || tutor.hand == .none
                 let silver = tutor.effects.style == .sparkle
@@ -254,7 +284,7 @@ struct ContentView: View {
                 if practice && !silver {
                     ctx.stroke(Path(roundedRect: rect, cornerRadius: 5), with: .color(.white.opacity(0.35)), lineWidth: 1)
                     if rect.height > 22 && s.w > 18 {
-                        let name = noteNames[Int(n.pitch) % 12]
+                        let name = noteNames[pitch % 12]
                         ctx.draw(Text(name).font(.system(size: min(12, s.w * 0.4), weight: .bold)).foregroundColor(.black.opacity(0.7)),
                                  at: CGPoint(x: rect.midX, y: rect.maxY - 9))
                     }
@@ -280,6 +310,7 @@ struct ContentView: View {
         // Tastiera
         // "Prossima" nota: ambra con bordo che pulsa e un pallino, mai verde come il tasto che stai premendo
         let expected = tutor.card == nil ? tutor.expected : []
+        let alt = tutor.card == nil ? tutor.altKeys : []
         let demo = tutor.cardKeys
         let glow = tutor.glow
         let pulse = 0.55 + 0.45 * sin(Date().timeIntervalSinceReferenceDate * 5.5)
@@ -287,14 +318,19 @@ struct ContentView: View {
             let u = UInt8(p)
             if tutor.pressed.contains(u) { return (tutor.flash[u] ?? true) ? .green : .red }
             if demo.contains(u) { return black ? Color(red: 0.49, green: 0.23, blue: 0.93) : Color(red: 0.87, green: 0.84, blue: 1) }
-            if expected.contains(u) { return black ? Color(red: 0.47, green: 0.21, blue: 0.06) : Color(red: 1, green: 0.95, blue: 0.78) }
+            if expected.contains(u) { return black ? Color(red: 0.57, green: 0.25, blue: 0.05) : Color(red: 0.99, green: 0.9, blue: 0.54) }
+            if alt.contains(u) { return black ? Color(red: 0.27, green: 0.1, blue: 0.01) : Color(red: 1, green: 0.976, blue: 0.906) }
             if let g = glow[p] {
                 return tutor.effects.style == .sparkle ? Color(red: 0.8, green: 0.88, blue: 1) : g.opacity(0.85)
             }
             return black ? Color(white: 0.1) : .white
         }
         func ring(_ p: Int, _ r: CGRect) {
-            guard expected.contains(UInt8(p)), !tutor.pressed.contains(UInt8(p)) else { return }
+            guard !tutor.pressed.contains(UInt8(p)) else { return }
+            if alt.contains(UInt8(p)) {
+                ctx.stroke(Path(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), cornerRadius: 3), with: .color(nextAmber.opacity(0.45)), lineWidth: 1.5)
+            }
+            guard expected.contains(UInt8(p)) else { return }
             let lw = max(3, r.width * 0.12)
             ctx.stroke(Path(roundedRect: r.insetBy(dx: lw / 2, dy: lw / 2), cornerRadius: 3),
                        with: .color(nextAmber.opacity(pulse)), lineWidth: lw)
@@ -317,6 +353,22 @@ struct ContentView: View {
         }
         if tutor.isLesson { drawLesson(ctx: ctx, kb: kb, size: size, rollH: rollH, keyH: keyH) }
         drawLabels(ctx: ctx, kb: kb, rollH: rollH, keyH: keyH)
+    }
+
+    /// Esempio della scheda aperta: note viola, con due secondi di anticipo.
+    private func drawDemo(_ demo: Demo, ctx: GraphicsContext, kb: Keyboard, rollH: CGFloat) {
+        let t = demo.time, pps = rollH / Demo.lead
+        for n in demo.notes where n.end >= t && n.start <= t + Demo.lead && kb.onScreen(n.pitch) {
+            let s = kb.span(n.pitch)
+            let yBottom = min(rollH, rollH - (n.start - t) * pps)
+            let h = max(yBottom - (rollH - (n.end - t) * pps) - 1, 4)
+            ctx.fill(Path(roundedRect: CGRect(x: s.x + 1.5, y: yBottom - h, width: s.w - 3, height: h), cornerRadius: min(s.w / 2.5, 6)),
+                     with: .color(cardViolet))
+            if h > 22 && s.w > 18 {
+                ctx.draw(Text(tutor.noteName(n.pitch)).font(.system(size: min(12, s.w * 0.4), weight: .semibold)).foregroundColor(.black.opacity(0.7)),
+                         at: CGPoint(x: s.x + s.w / 2, y: yBottom - 10))
+            }
+        }
     }
 
     // Scritte in fondo a ogni tasto: numero nella scala (lezioni), lettera, nome italiano.
@@ -393,7 +445,12 @@ struct ContentView: View {
         ctx.draw(Text(cue.say).font(.system(size: 19, weight: .semibold)).foregroundColor(.white),
                  at: CGPoint(x: x, y: y), anchor: .topLeading)
         y += 28
-        ctx.draw(Text("step \(tutor.stepNumber) di \(tutor.steps.count)").font(.system(size: 13)).foregroundColor(.gray),
+        if tutor.hints, let freedom = tutor.freedom(cue) {
+            ctx.draw(Text(freedom).font(.system(size: 13, weight: .medium)).foregroundColor(nextAmber),
+                     at: CGPoint(x: x, y: y), anchor: .topLeading)
+            y += 20
+        }
+        ctx.draw(Text("step \(tutor.stepNumber) di \(tutor.steps.count)" + (tutor.loops ? " · ∞ giro \(tutor.round)" : "")).font(.system(size: 13)).foregroundColor(.gray),
                  at: CGPoint(x: x, y: y), anchor: .topLeading)
         y += 22
         if Date().timeIntervalSince(tutor.messageTime) < 4 {
@@ -433,7 +490,7 @@ struct CardView: View {
                     .font(.caption).foregroundStyle(cardViolet)
             }
             HStack(spacing: 10) {
-                Button { tutor.explainCard() } label: {
+                Button { tutor.explainCard(asked: true) } label: {
                     Label(tutor.speaking ? "Sto spiegando…" : card.play.isEmpty ? "Rileggi" : "Ascolta", systemImage: "speaker.wave.2.fill")
                 }
                 .buttonStyle(.bordered)

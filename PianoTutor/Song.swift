@@ -3,8 +3,8 @@ import AudioToolbox
 
 struct Note {
     let pitch: UInt8
-    let start: Double   // secondi
-    let end: Double
+    var start: Double   // secondi
+    var end: Double
     let isRight: Bool   // mano destra? (nelle lezioni: traccia "Lezione")
     var isMelody = false // nota più acuta della destra in quell'istante (melodia a un dito)
     var isDrum = false   // canale 10: metronomo/percussioni, non si suona e non si disegna
@@ -12,7 +12,7 @@ struct Note {
 
 /// Uno step di lezione, dal marker MIDI "@modo|etichetta|numero|frase|k=v;k=v".
 struct Cue {
-    let time: Double
+    var time: Double
     let mode: String        // exact, pc, seq, chord, word, free, listen
     let label: String
     let num: String
@@ -67,7 +67,7 @@ struct Card {
 
 struct Song {
     let title: String
-    let notes: [Note]   // ordinate per inizio
+    var notes: [Note]   // ordinate per inizio
     let minPitch: UInt8
     let maxPitch: UInt8
     var cues: [Cue] = []                 // vuoto = brano normale
