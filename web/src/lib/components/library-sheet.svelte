@@ -72,7 +72,7 @@
 						class="size-4"
 					/>{/if}
 			</span>
-			<span class="flex-1 truncate text-sm">{e.title}</span>
+			<span class="flex-1 truncate text-sm">{e.imported ? e.title : T.titleText(e.title)}</span>
 			{#if best !== undefined}
 				<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
 					{best ? `${best} wrong` : 'No mistakes'}
@@ -151,7 +151,7 @@
 								{@const next = library.resume}
 								<Button class="w-full" onclick={() => pick(next)}>
 									<Play class="fill-current" />
-									<span class="truncate">{library.doneCount ? 'Continue' : 'Start'}: {next.title}</span>
+									<span class="truncate">{library.doneCount ? 'Continue' : 'Start'}: {T.titleText(next.title)}</span>
 								</Button>
 							{/if}
 						</div>

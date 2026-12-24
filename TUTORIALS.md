@@ -29,6 +29,9 @@ Altre opzioni: `nohint` (niente note che scendono né tasti illuminati), `reveal
 **Guida**: ambra piena = posizione suggerita, ambra tenue e corsie fantasma = altre ottave valide. Dopo la prima nota
 la guida si sposta dove stai suonando. Gli esempi delle schede scendono come nell'esercizio (viola).
 
+**Nomi delle note**: Do Re Mi oppure C D E, uno alla volta (impostazioni web, pulsante Do/C su iOS). Nei testi le note sono
+segnate `{G}`, `{Am}`; `{Am!}` = forma breve (La m). `make_lessons.py` le segna da solo, tranne nelle schede `raw`.
+
 **Avanti senza schermo**: l'ultimo tasto a destra della tastiera MIDI scorre le schede, avvia la lezione e passa alla successiva.
 
 `loop=ramp`: il brano ricomincia da solo; 2 giri senza errori → +5% di velocità.

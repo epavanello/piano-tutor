@@ -40,6 +40,21 @@
 	</div>
 
 	<section class="flex flex-col gap-2">
+		<h4 class="text-xs font-medium text-muted-foreground">Note names</h4>
+		<ToggleGroup.Root
+			type="single"
+			variant="outline"
+			size="sm"
+			class="w-full"
+			value={T.notation}
+			onValueChange={(v) => v && T.setNotation(v as 'it' | 'en')}
+		>
+			<ToggleGroup.Item value="it" class="flex-1">Do Re Mi</ToggleGroup.Item>
+			<ToggleGroup.Item value="en" class="flex-1">C D E</ToggleGroup.Item>
+		</ToggleGroup.Root>
+	</section>
+
+	<section class="flex flex-col gap-2">
 		<h4 class="text-xs font-medium text-muted-foreground">Effects</h4>
 		<ToggleGroup.Root
 			type="single"

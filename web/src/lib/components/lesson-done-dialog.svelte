@@ -30,7 +30,7 @@
 		</div>
 		<Dialog.Header class="items-center text-center">
 			<Dialog.Title class="text-xl">Lesson complete</Dialog.Title>
-			<Dialog.Description>{T.title}</Dialog.Description>
+			<Dialog.Description>{T.titleText(T.title)}</Dialog.Description>
 		</Dialog.Header>
 		{#if T.song?.recap.length}
 			<div class="rounded-xl bg-violet-500/10 p-3 text-left text-sm">
@@ -38,7 +38,7 @@
 					Cosa hai imparato
 				</p>
 				<ul class="list-disc space-y-0.5 pl-4 text-zinc-200">
-					{#each T.song.recap as r (r)}<li>{r}</li>{/each}
+					{#each T.song.recap as r (r)}<li>{T.text(r)}</li>{/each}
 				</ul>
 			</div>
 		{/if}

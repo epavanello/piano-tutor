@@ -44,7 +44,7 @@
 		onclick={onLibrary}
 	>
 		<span class="flex w-full min-w-0 items-center gap-1 text-sm leading-tight font-medium">
-			<span class="truncate">{T.title}</span>
+			<span class="truncate">{T.isLesson ? T.titleText(T.title) : T.title}</span>
 			<ChevronDown
 				class="size-3.5 shrink-0 text-muted-foreground transition group-hover:translate-y-px"
 			/>
