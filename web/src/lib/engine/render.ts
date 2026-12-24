@@ -1,12 +1,13 @@
-// Canvas drawing: falling notes, hit line, keyboard, lesson zone and scale numbers.
+// Canvas drawing: falling notes, hit line, keyboard, lesson zone and key labels.
 import { geom, HI, isBlack, LO } from './keyboard';
 import type { Fx } from './fx';
-import { LEFT, RIGHT, type RGB, type Tutor } from './tutor.svelte';
+import { italian, LEFT, RIGHT, type RGB, type Tutor } from './tutor.svelte';
 
 const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
 const FONT = "'Geist Variable', system-ui, sans-serif";
 const L_BLUE = '#38bdf8';
 const L_ORANGE = '#fb923c';
+const keyName = (T: Tutor, p: number) => (T.isLesson ? T.noteName(p) : NOTE_NAMES[p % 12]);
 const rgba = (c: RGB, a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 /** Keyboard height for a stage of the given size. */
@@ -77,7 +78,7 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 				g.fillStyle = 'rgba(0,0,0,0.65)';
 				g.font = label;
 				g.textAlign = 'center';
-				g.fillText(NOTE_NAMES[n.pitch % 12], rx + rw / 2, yT + h - 6);
+				g.fillText(keyName(T, n.pitch), rx + rw / 2, yT + h - 6);
 			}
 		}
 	}
@@ -116,7 +117,10 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 		g.stroke();
 		g.fillStyle = '#fbbf24';
 		g.beginPath();
-		g.arc(x + w / 2, rollH + h - Math.min(w * 0.45, 14), Math.min(w * 0.18, 6), 0, Math.PI * 2);
+		// just above the labels
+		const r0 = Math.min(w * 0.18, 6);
+		const up = labelHeight(T, w, isBlack(p)) || g.lineWidth + 4;
+		g.arc(x + w / 2, rollH + h - up - r0 - 2, r0, 0, Math.PI * 2);
 		g.fill();
 	};
 	g.fillStyle = '#000';
@@ -138,12 +142,6 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 		g.roundRect(x + 0.5, rollH, w - 1, kh - 1, [0, 0, wr, wr]);
 		g.fill();
 		ring(p, x + 0.5, w - 1, kh - 1, [0, 0, wr, wr]);
-		if (p % 12 === 0 && w > 16) {
-			g.fillStyle = '#a1a1aa';
-			g.font = `500 ${Math.min(11, w * 0.38)}px ${FONT}`;
-			g.textAlign = 'center';
-			g.fillText('C' + (p / 12 - 1), x + w / 2, rollH + kh - 9);
-		}
 	}
 	const bh = kh * 0.62;
 	for (let p = LO; p <= HI; p++) {
@@ -170,9 +168,10 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 	g.fillRect(0, rollH, W, 8);
 
 	if (T.isLesson) drawLesson(g, T, kb, kh, rollH);
+	drawLabels(g, T, kb, kh, rollH);
 }
 
-// lessons: orange zone, scale numbers on the keys (the panel is HTML)
+// lessons: orange zone (the panel is HTML)
 function drawLesson(
 	g: CanvasRenderingContext2D,
 	T: Tutor,
@@ -196,16 +195,57 @@ function drawLesson(
 		g.textAlign = 'center';
 		g.fillText('zone', (x0 + x1) / 2, rollH - 10);
 	}
-	const sc = T.song!.scale;
+}
+
+/** Height of the label stack at the bottom of a key: number (lessons), letter, Italian name. */
+const labelSizes = (w: number, black: boolean) => {
+	const main = black ? Math.min(14, w * 0.56) : Math.min(16, w * 0.46);
+	// the Italian name doesn't fit narrow black keys
+	const small = black && w < 22 ? 0 : Math.min(12, w * 0.36);
+	return { main, small };
+};
+const labelHeight = (T: Tutor, w: number, black: boolean) => {
+	if (!showLabels(T, w)) return 0;
+	const { main, small } = labelSizes(w, black);
+	return 6 + small * 1.15 + main * (T.isLesson ? 2.15 : 1.1);
+};
+/** Lessons with help off: bare keys, like a real piano (the explanation cards keep them). */
+const showLabels = (T: Tutor, w: number) => w > 12 && (!T.isLesson || T.hints || T.card !== null);
+
+function drawLabels(
+	g: CanvasRenderingContext2D,
+	T: Tutor,
+	kb: ReturnType<typeof geom>,
+	kh: number,
+	rollH: number
+) {
+	const sc = T.isLesson ? T.song!.scale : null;
 	g.textAlign = 'center';
 	for (let p = LO; p <= HI; p++) {
-		const d = sc.indexOf(p % 12);
-		if (d < 0 || !kb.onScreen(p)) continue;
+		if (!kb.onScreen(p)) continue;
 		const [x, w] = kb.span(p);
+		if (!showLabels(T, w)) continue;
 		const black = isBlack(p);
-		if (w <= 12) continue;
-		g.fillStyle = black ? 'rgba(255,255,255,.85)' : L_BLUE;
-		g.font = `700 ${Math.min(14, w * 0.5)}px ${FONT}`;
-		g.fillText(String(d + 1), x + w / 2, rollH + (black ? kh * 0.62 - 6 : kh - 24));
+		const { main, small } = labelSizes(w, black);
+		const deg = sc ? sc.indexOf(p % 12) + 1 : 0;
+		const name = keyName(T, p);
+		const cx = x + w / 2;
+		let y = rollH + (black ? kh * 0.62 : kh) - 6;
+		// notes outside the lesson's scale stay in the background
+		g.globalAlpha = sc && !deg ? 0.4 : 1;
+		if (small) {
+			g.fillStyle = black ? '#d4d4d8' : '#52525b';
+			g.font = `500 ${small}px ${FONT}`;
+			g.fillText(italian(name), cx, y);
+			y -= small * 1.15;
+		}
+		g.fillStyle = black ? '#fff' : '#18181b';
+		g.font = `700 ${main}px ${FONT}`;
+		g.fillText(name, cx, y);
+		if (deg) {
+			g.fillStyle = black ? L_BLUE : '#0284c7';
+			g.fillText(String(deg), cx, y - main * 1.1);
+		}
 	}
+	g.globalAlpha = 1;
 }

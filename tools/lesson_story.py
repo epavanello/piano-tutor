@@ -103,6 +103,11 @@ def _(L):
            'L’italiano usa 21 lettere, la musica solo 7: C D E F G A B (Do Re Mi Fa Sol La Si). '
            'Dopo la B si ricomincia da C, un po’ più in alto. Tutta la musica che conosci è fatta con queste 7.',
            play=white + [72], keys=white)
+    L.card('Come leggere i tasti',
+           'Ogni tasto ha due nomi che non cambiano mai: la lettera, usata in tutto il mondo, e sotto il nome italiano. '
+           'G e Sol sono la stessa nota. Il numero blu invece è il posto della nota nella scala che stai studiando: '
+           'nella scala di Sol, Sol è 1, La è 2, Si è 3. In un’altra scala i numeri si spostano.',
+           play=[67, 69, 71], keys=[67, 69, 71], raw=True)
     L.card('Come trovarle senza leggere',
            'Guarda i tasti neri: sono a gruppi di 2 e di 3. La C è il bianco subito a sinistra dei 2 neri, '
            'la F subito a sinistra dei 3 neri. Da lì conti le altre lettere verso destra.',
@@ -111,7 +116,8 @@ def _(L):
            'Ogni lettera si ripete in ogni gruppo di 7 tasti bianchi (un’ottava). Tutte le G “suonano uguali”, '
            'solo più gravi o più acute: per questo qui va bene qualsiasi G.',
            play=[55, 67, 79], keys=[55, 67, 79])
-    L.recap('7 lettere che si ripetono in ogni ottava',
+    L.recap('Lettera e nome italiano non cambiano mai, il numero dipende dalla scala',
+            '7 lettere che si ripetono in ogni ottava',
             'C = a sinistra dei 2 neri, F = a sinistra dei 3 neri')
 
 
@@ -138,7 +144,7 @@ def _(L):
     sc = L.scale_up(67)
     L.card('Numeri al posto delle lettere',
            'I musicisti chiamano le note col loro posto nella famiglia: 1 è casa, 2 la seconda… fino a 7. '
-           'Sulla tastiera vedi i numeri disegnati sotto i tasti.',
+           'Sulla tastiera sono i numeri blu.',
            play=sc[:7], keys=sc[:7])
     L.card('Perché è comodo',
            'Se cambi famiglia le lettere cambiano, i numeri no. Questa melodia 1–3–5–1 in G è G–B–D–G; '
@@ -177,13 +183,19 @@ def _(L):
            play=[g], keys=g)
     L.card('La ricetta: salta una, prendi una',
            'Parti da una nota della famiglia, salta la successiva, prendi la dopo, salta, prendi. '
-           'Da G: G (salta A) B (salta C) D → G–B–D. Sono il 1°, 3° e 5° pezzo della parola.',
+           'Partendo da G: salta A, prendi B, salta C, prendi D. Viene G–B–D. Sono il 1°, 3° e 5° pezzo della parola.',
            play=g + [g], keys=g)
     L.card('Funziona su ogni nota',
            'Con la destra: pollice, medio e mignolo su tre bianchi “uno sì e uno no”. '
            'Da C viene C–E–G, da D viene D–F♯–A. Sempre la stessa forma della mano.',
            play=[L.v(4), L.v(5), L.v(1)], keys=L.v(4))
-    L.recap('Parola = accordo di 3 note: 1 – 3 – 5', 'Ricetta: salta una, prendi una')
+    L.card('Come si leggono gli accordi',
+           'Un accordo prende il nome dalla nota da cui parte. Lettera da sola: maggiore, quindi G è Sol maggiore. '
+           'Lettera con la m minuscola: minore, quindi Am è La minore. Coi numeri è uguale: 2m è l’accordo minore '
+           'che parte dalla nota 2. Nella scala di Sol la nota 2 è La: per questo Am e 2m sono lo stesso accordo.',
+           play=[L.v(1), L.v(2)], keys=L.v(2), raw=True)
+    L.recap('Lettera sola = accordo maggiore, con la m = minore; il numero dice da quale nota della scala parte',
+            'Parola = accordo di 3 note: 1 – 3 – 5', 'Ricetta: salta una, prendi una')
 
 
 @story('06')
@@ -213,7 +225,7 @@ def _(L):
            'Ascoltale in fila: G, Am, Bm, C, D, Em.',
            play=[L.v(d) for d in range(1, 7)])
     L.card('L’ordine delle note non conta',
-           'G–B–D, B–D–G o D–G–B sono sempre G: cambia solo quale nota sta sotto (si chiamano rivolti). '
+           'G–B–D oppure B–D–G oppure D–G–B sono sempre G: cambia solo quale nota sta sotto (si chiamano rivolti). '
            'Qui ogni ottava e ogni ordine valgono.',
            play=[[55, 59, 62], [59, 62, 67], [62, 67, 71]], keys=[55, 59, 62, 67, 71])
     L.card('Trucco per trovarle',
@@ -335,7 +347,7 @@ def _(L):
 @story('16')
 def _(L):
     L.card('Muovi il meno possibile',
-           'Da G (G–B–D) a C non serve saltare: G resta ferma, B sale a C, D sale a E → G–C–E. '
+           'Da G (G–B–D) a C non serve saltare: G resta ferma, B sale a C e D sale a E. Viene G–C–E. '
            'Le dita fanno solo passi piccoli.',
            play=[[55, 59, 62], [55, 60, 64], [57, 62, 66], [55, 59, 62]], keys=[55, 59, 62])
     L.card('Si chiama condotta delle voci',

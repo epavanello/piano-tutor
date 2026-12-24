@@ -95,6 +95,16 @@ class Library {
 		}
 	}
 
+	lessons = $derived(this.bundled.filter((f) => /^\d/.test(f)));
+	doneCount = $derived(this.lessons.filter((f) => f in tutor.done).length);
+	/** where you are: the first lesson not done after the furthest one completed */
+	resume = $derived.by(() => {
+		const todo = (f: string) => !(f in tutor.done);
+		const furthest = this.lessons.findLastIndex((f) => !todo(f));
+		const f = this.lessons.slice(furthest + 1).find(todo) ?? this.lessons.find(todo);
+		return f ? { title: splitName(f)[1], file: f } : null;
+	});
+
 	hasNext = $derived.by(() => {
 		const i = this.bundled.indexOf(tutor.file ?? '');
 		return i >= 0 && i + 1 < this.bundled.length && /^\d/.test(this.bundled[i + 1]);

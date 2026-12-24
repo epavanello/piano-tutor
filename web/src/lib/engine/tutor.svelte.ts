@@ -15,6 +15,10 @@ export const RED: RGB = [255, 69, 58];
 const SHARP_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
 const FLAT_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
 
+const IT: Record<string, string> = { C: 'Do', D: 'Re', E: 'Mi', F: 'Fa', G: 'Sol', A: 'La', B: 'Si' };
+/** "F♯" → "Fa♯" */
+export const italian = (n: string) => IT[n[0]] + n.slice(1);
+
 export interface Step {
 	time: number;
 	pitches: Set<number>;
@@ -65,6 +69,9 @@ export class Tutor {
 	showDone = $state(false);
 	/** lessons: explanation card open before playing (null = none) */
 	card = $state<number | null>(null);
+
+	/** completed lessons: file → fewest mistakes */
+	done = $state.raw<Record<string, number>>(prefs.get('done', {}));
 
 	isLesson = $derived(!!this.song?.isLesson);
 	progress = $derived(this.song?.duration ? Math.min(1, this.time / this.song.duration) : 0);
@@ -287,6 +294,16 @@ export class Tutor {
 		this.playAuto(t);
 	}
 
+	private markDone() {
+		// scrubbing to the end without playing doesn't count
+		if (!this.isLesson || !this.file || !this.hits) return;
+		this.done = {
+			...this.done,
+			[this.file]: Math.min(this.done[this.file] ?? Infinity, this.misses)
+		};
+		prefs.set('done', this.done);
+	}
+
 	private songEnded() {
 		if (this.song!.info.loop === 'ramp') {
 			// slow to go fast: 2 clean loops → +5% speed, a mistake → stay there
@@ -294,6 +311,7 @@ export class Tutor {
 			const pct = () => Math.round(this.speed * 100);
 			if (this.cleanRuns >= 2) {
 				this.cleanRuns = 0;
+				this.markDone(); // this lesson loops forever: the goal is 2 clean loops
 				this.setSpeed(Math.min(this.speed + 0.05, 1.2));
 				this.say(`2 giri puliti: velocità ${pct()}%`, true);
 			} else
@@ -308,6 +326,7 @@ export class Tutor {
 		} else {
 			this.setPlaying(false);
 			this.finished = true;
+			this.markDone();
 			if (this.isLesson) this.showDone = true;
 		}
 	}
@@ -358,6 +377,30 @@ export class Tutor {
 		return (this.song?.info.key === 'F' ? FLAT_NAMES : SHARP_NAMES)[((pc % 12) + 12) % 12];
 	}
 
+	/** "G (Sol)" */
+	bothNames(pc: number) {
+		const n = this.noteName(pc);
+		return `${n} (${italian(n)})`;
+	}
+
+	/** Italian meaning of a step's symbols: "La minore: La – Do – Mi · 2ª nota della scala di Sol" */
+	explain(c: Cue): string | null {
+		const m = /^([A-G][♯♭]?)(m|°)?$/.exec(c.label);
+		if (!m || 'reveal' in c.opts) return null; // "reveal" steps: the name is the answer
+		const root = (SHARP_NAMES.includes(m[1]) ? SHARP_NAMES : FLAT_NAMES).indexOf(m[1]);
+		const deg = this.song!.scale.indexOf(root) + 1;
+		const place = deg ? ` · ${deg}ª nota della scala di ${italian(this.song!.info.key ?? 'C')}` : '';
+		if (c.mode === 'exact' || c.mode === 'pc') return italian(m[1]) + place;
+		const [quality, steps] =
+			m[2] === 'm'
+				? ['minore', [0, 3, 7]]
+				: m[2] === '°'
+					? ['diminuito', [0, 3, 6]]
+					: ['maggiore', [0, 4, 7]];
+		const notes = (steps as number[]).map((i) => italian(this.noteName(root + i))).join(' – ');
+		return `${italian(m[1])} ${quality}: ${notes}${place && ' · parte dalla' + place.slice(2)}`;
+	}
+
 	private get triads() {
 		const s = this.song!.scale;
 		return [0, 1, 2, 3, 4, 5, 6].map((d) => {
@@ -405,7 +448,7 @@ export class Tutor {
 				if (this.song!.scale.includes(pc)) {
 					this.flash[p] = true;
 					this.hits++;
-				} else this.wrong(p, `${this.noteName(pc)} è fuori dalla scala`);
+				} else this.wrong(p, `${this.bothNames(pc)} è fuori dalla scala`);
 			} else this.wrong(p, 'Shh: ascolta, poi tocca a te');
 			return;
 		}
@@ -421,14 +464,14 @@ export class Tutor {
 				if ([...cur.pitches].every((q) => this.satisfied.has(q))) this.pass(c, 'Giusto!');
 				return;
 			case 'pc':
-				if (!target.has(pc)) return this.wrong(p, `Quello è ${this.noteName(pc)}`);
+				if (!target.has(pc)) return this.wrong(p, `Quello è ${this.bothNames(pc)}`);
 				this.flash[p] = true;
-				return this.pass(c, 'Giusto: ' + this.noteName(pc));
+				return this.pass(c, 'Giusto: ' + this.bothNames(pc));
 			case 'seq':
 				if (this.seqPos >= cur.order.length) return;
 				if (pc !== cur.order[this.seqPos] % 12) {
 					this.seqPos = 0;
-					return this.wrong(p, `Ricomincia da ${this.noteName(cur.order[0] % 12)}`);
+					return this.wrong(p, `Ricomincia da ${this.bothNames(cur.order[0] % 12)}`);
 				}
 				this.flash[p] = true;
 				this.seqPos++;
@@ -453,7 +496,7 @@ export class Tutor {
 				// "chord": same letters in any octave and inversion (+ zone, bass, unique, near)
 				if (!target.has(pc)) {
 					this.recent = [];
-					return this.wrong(p, `${this.noteName(pc)} non è nella parola ${c.label}`);
+					return this.wrong(p, `${this.bothNames(pc)} non è nella parola ${c.label}`);
 				}
 				this.flash[p] = true;
 				this.recent = this.recent.filter((r) => now - r.at < 1000).concat([{ pitch: p, at: now }]);
@@ -464,7 +507,7 @@ export class Tutor {
 				if (c.zone && !v.every((x) => x >= c.zone![0] && x <= c.zone![1]))
 					return this.say('Accordo giusto, ma suonalo nella zona arancione', false);
 				if ('bass' in c.opts && v[0] % 12 !== +c.opts.bass)
-					return this.say(`Giusto, ma con ${this.noteName(+c.opts.bass)} in basso`, false);
+					return this.say(`Giusto, ma con ${this.bothNames(+c.opts.bass)} in basso`, false);
 				if ('unique' in c.opts) {
 					const k = v.join(',');
 					if (this.used.has(k)) return this.say('Già fatto così: cambia rivolto o zona', false);
@@ -477,7 +520,7 @@ export class Tutor {
 				)
 					return this.say('Giusto, ma muovi meno le dita (max 3 semitoni)', false);
 				this.lastV = v;
-				this.pass(c, `Giusto! Con ${this.noteName(v[0] % 12)} in basso`);
+				this.pass(c, `Giusto! Con ${this.bothNames(v[0] % 12)} in basso`);
 			}
 		}
 	}
@@ -528,7 +571,9 @@ export class Tutor {
 		this.stopDemo();
 		if (!c) return;
 		if (!this.voice || typeof speechSynthesis === 'undefined') return this.playCard(i);
-		const u = new SpeechSynthesisUtterance(`${c.title}. ${c.text}`);
+		const u = new SpeechSynthesisUtterance(
+			`${c.title}. ${c.text}`.replaceAll('♯', ' diesis').replaceAll('♭', ' bemolle')
+		);
 		u.lang = 'it-IT';
 		u.rate = 1.02;
 		const it = speechSynthesis.getVoices().filter((v) => v.lang.startsWith('it'));

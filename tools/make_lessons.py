@@ -11,7 +11,7 @@ Modi: exact (note esatte), pc (lettera in qualsiasi ottava), seq (note una alla 
       word (un accordo qualsiasi della tonalità), free (improvvisa: conta le note in scala),
       listen (ascolta, non suonare). nohint nasconde l'aiuto.
 """
-import mido, os, random
+import mido, os, random, re
 
 OUT = os.path.join(os.path.dirname(__file__), '..', 'Songs')
 SH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B']
@@ -21,13 +21,36 @@ MAJOR = [0, 2, 4, 5, 7, 9, 11]
 ZONES = {'bassa': (48, 59), 'media': (60, 71), 'alta': (72, 88)}
 CLICK, CLICK1 = 76, 77          # legnetti (General MIDI, canale 10)
 
+IT = dict(C='Do', D='Re', E='Mi', F='Fa', G='Sol', A='La', B='Si')
+NOTE = r'[A-G][♯♭]?[m°]?(?![\w’♯♭°])'
+NOTES = re.compile(rf'(?<![\w’])(?<!3 )({NOTE}(?:(?:\s*[–→,-]\s*|\s){NOTE})*)')
+
+
+def ita(text):
+    """Aggiunge i nomi italiani la prima volta che compare una nota: "G–B–D" → "G–B–D (Sol–Si–Re)"."""
+    seen = set()
+    def one(m):
+        q = {'m': ' minore', '°': ' diminuito'}
+        return re.sub(r'([A-G])([♯♭]?)([m°]?)', lambda n: IT[n[1]] + n[2] + q.get(n[3], ''), m)
+    def rep(m):
+        s, before, after = m[1], text[:m.start()], text[m.end():]
+        # "E ora…", "A te…": parole italiane, non note
+        if s in 'AE' and re.search(r'(^|[.!?…:] )$', before) and re.match(r' [a-zà-ù]', after): return s
+        if re.search(r'(Prima|Seconda|Terza) $', before) or after.startswith(' (Do'): return s
+        new = s not in seen
+        seen.update([s, *re.findall(NOTE, s)])
+        if not new: return s
+        inside = before.count('(') > before.count(')') or after.startswith(' (')   # niente parentesi doppie
+        return f'{s} / {one(s)}' if inside else f'{s} ({one(s)})'
+    return NOTES.sub(rep, text)
+
 
 class Lesson:
     def __init__(self, fname, goal, key='G', bpm=72, **info):
         self.fname, self.key, self.bpm = fname, key, bpm
         self.tonic = KEYS[key]
         self.scale = [(self.tonic + i) % 12 for i in MAJOR]
-        self.info = dict(key=key, goal=goal, **info)
+        self.info = dict(key=key, goal=ita(goal), **info)
         self.t = 1.0                     # battiti (1 di attacco)
         self.lesson, self.band, self.cues = [], [], []
         self.last = None                 # ultimo voicing (per "near")
@@ -79,8 +102,9 @@ class Lesson:
 
     # --- scrittura ---
     def cue(self, mode, label='', num='', say='', **opts):
+        if 'reveal' in opts: opts['reveal'] = ita(opts['reveal'])
         o = ';'.join(f'{k}={v}' for k, v in opts.items())
-        self.cues.append((self.t, f'@{mode}|{label}|{num}|{say}|{o}'))
+        self.cues.append((self.t, f'@{mode}|{label}|{num}|{ita(say)}|{o}'))
 
     def play(self, ps, dur, at=None, band=False, vel=80, ch=0):
         at = self.t if at is None else at
@@ -153,17 +177,18 @@ class Lesson:
         self.t += beats
 
     # --- storia: schede di spiegazione ---
-    def card(self, title, text, play=(), keys=()):
+    def card(self, title, text, play=(), keys=(), raw=False):
         """Scheda mostrata prima della lezione. play: gruppi suonati uno dopo l'altro
-        (una lista = accordo); keys: tasti illuminati mentre la scheda è aperta."""
+        (una lista = accordo); keys: tasti illuminati mentre la scheda è aperta.
+        raw: testo così com'è, senza aggiungere i nomi italiani."""
         enc = lambda g: '+'.join(str(p) for p in (g if isinstance(g, (list, tuple)) else [g]))
         o = []
         if play: o.append('play=' + ','.join(enc(g) for g in play))
         if keys: o.append('keys=' + '+'.join(str(p) for p in keys))
-        self.cards.append('@card|%s|%s|%s' % (title, text, ';'.join(o)))
+        self.cards.append('@card|%s|%s|%s' % (title, text if raw else ita(text), ';'.join(o)))
 
     def recap(self, *lines):
-        for t in lines: self.recaps.append('@recap|' + t)
+        for t in lines: self.recaps.append('@recap|' + ita(t))
 
     def v(self, d, zone=(55, 72)):
         """Voicing del grado d (per le schede)."""
@@ -352,7 +377,7 @@ def _(L):
         L.listen(ds, 2, 'Ascolta bene…')
         for i, d in enumerate(ds):
             pcs, name, num = L.chord(d)
-            L.block(d, f'Parola {i + 1} di 4: quale hai sentito?', nohint=1, reveal=f'{name} ({num})')
+            L.block(d, f'Parola {i + 1} di 4: quale hai sentito?', nohint=1, reveal=f'{num} = {name}')
 
 
 # ───────────── 6 · Orecchio ─────────────

@@ -6,6 +6,7 @@
 
 	const step = $derived(T.cueStep);
 	const cue = $derived(step?.cue);
+	const meaning = $derived(cue ? T.explain(cue) : null);
 	const index = $derived(step ? T.steps.indexOf(step) : 0);
 	const showGoal = $derived(!!T.song?.info.goal && !!T.steps[0] && T.time < T.steps[0].time + 0.5);
 	// blue majors, purple minors, orange the 5
@@ -52,6 +53,9 @@
 						</span>
 					{/if}
 				</div>
+				{#if meaning}
+					<p class="mt-1 max-w-xl text-sm text-balance text-zinc-300 sm:text-base">{meaning}</p>
+				{/if}
 				<p class="mt-1.5 max-w-xl text-base font-medium text-balance text-zinc-100 sm:text-xl">
 					{cue.say}
 				</p>

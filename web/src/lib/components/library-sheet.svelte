@@ -7,7 +7,9 @@
 	import Trash from '@lucide/svelte/icons/trash';
 	import Upload from '@lucide/svelte/icons/upload';
 	import { watch } from 'runed';
+	import Play from '@lucide/svelte/icons/play';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -44,6 +46,7 @@
 
 {#snippet row(e: Entry, n: number | null, Icon: typeof Star)}
 	{@const current = isCurrent(e)}
+	{@const best = e.file ? T.done[e.file] : undefined}
 	<div
 		class={[
 			'group flex items-center gap-3 rounded-lg px-2 py-2 transition-colors',
@@ -58,14 +61,23 @@
 			<span
 				class={[
 					'flex size-8 shrink-0 items-center justify-center rounded-md text-xs font-medium tabular-nums',
-					current ? 'bg-primary text-primary-foreground' : 'bg-white/5 text-muted-foreground'
+					best !== undefined
+						? 'bg-emerald-500/15 text-emerald-300'
+						: current
+							? 'bg-primary text-primary-foreground'
+							: 'bg-white/5 text-muted-foreground'
 				]}
 			>
-				{#if current}<Check class="size-4" />{:else if n !== null}{n}{:else}<Icon
+				{#if best !== undefined}<Check aria-label="Done" class="size-4" />{:else if n !== null}{n}{:else}<Icon
 						class="size-4"
 					/>{/if}
 			</span>
-			<span class="truncate text-sm">{e.title}</span>
+			<span class="flex-1 truncate text-sm">{e.title}</span>
+			{#if best !== undefined}
+				<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
+					{best ? `${best} wrong` : 'No mistakes'}
+				</span>
+			{/if}
 		</button>
 		{#if e.imported}
 			<Button
@@ -92,6 +104,11 @@
 				</span>
 			{/if}
 			{s.name}
+			{#if s.lesson}
+				<span class="ml-auto tabular-nums">
+					{s.items.filter((e) => e.file! in T.done).length}/{s.items.length}
+				</span>
+			{/if}
 		</h3>
 		{#each s.items as e, j (e.file ?? e.title)}
 			{@render row(e, s.lesson ? +(e.file?.match(/ - (\d+) /)?.[1] ?? j + 1) : null, Icon)}
@@ -125,6 +142,19 @@
 					class="px-2 pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))]"
 				>
 					<Tabs.Content value="lessons">
+						<div class="mx-2 mt-1 flex flex-col gap-3 rounded-xl bg-white/5 p-3">
+							<div class="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
+								<Progress value={library.doneCount} max={library.lessons.length || 1} class="flex-1" />
+								{library.doneCount}/{library.lessons.length} done
+							</div>
+							{#if library.resume}
+								{@const next = library.resume}
+								<Button class="w-full" onclick={() => pick(next)}>
+									<Play class="fill-current" />
+									<span class="truncate">{library.doneCount ? 'Continue' : 'Start'}: {next.title}</span>
+								</Button>
+							{/if}
+						</div>
 						{#each lessons as s, i (s.id)}{@render section(s, i, GraduationCap)}{/each}
 					</Tabs.Content>
 					<Tabs.Content value="songs">
