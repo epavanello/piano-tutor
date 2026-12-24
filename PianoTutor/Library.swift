@@ -29,6 +29,7 @@ struct LibraryItem: Identifiable {
 struct LibraryView: View {
     let current: String
     let done: [String: Int]              // lezioni completate: nome file → minimo di errori
+    let titleText: (String) -> String    // nomi delle note nella notazione scelta
     let onPick: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var importing = false
@@ -46,7 +47,7 @@ struct LibraryView: View {
                 Section("Lezioni completate: \(lessons.filter(isDone).count) di \(lessons.count)") {
                     if let resume {
                         Button { onPick(resume.url); dismiss() } label: {
-                            Label((furthest < 0 ? "Inizia: " : "Continua: ") + resume.title, systemImage: "play.fill")
+                            Label((furthest < 0 ? "Inizia: " : "Continua: ") + titleText(resume.title), systemImage: "play.fill")
                         }
                     }
                 }
@@ -60,7 +61,7 @@ struct LibraryView: View {
                                     let lesson = sec.first?.isNumber == true
                                     Image(systemName: lesson ? "graduationcap.fill" : sec == "Bambini" ? "star.fill" : "music.note")
                                         .foregroundStyle(lesson ? .orange : sec == "Bambini" ? .yellow : .blue)
-                                    Text(item.title).foregroundStyle(.primary)
+                                    Text(sec.first?.isNumber == true ? titleText(item.title) : item.title).foregroundStyle(.primary)
                                     Spacer()
                                     if let errors = done[item.url.lastPathComponent] {
                                         Text(errors == 0 ? "senza errori" : "✗ \(errors)").font(.caption).foregroundStyle(.secondary)

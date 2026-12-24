@@ -37,6 +37,8 @@ final class Tutor: ObservableObject {
     @Published var card: Int?              // lezioni: scheda di spiegazione aperta (nil = nessuna)
     @Published var voice = UserDefaults.standard.object(forKey: "voice") as? Bool ?? true { didSet { UserDefaults.standard.set(voice, forKey: "voice"); if !voice { stopDemo() } } }
     /// Lezioni completate: nome file → minimo di errori
+    /// Nomi delle note: Do Re Mi oppure C D E. Uno alla volta, ovunque.
+    @Published var italianNames = UserDefaults.standard.object(forKey: "italianNames") as? Bool ?? true { didSet { UserDefaults.standard.set(italianNames, forKey: "italianNames") } }
     @Published var endless = false { didSet { round = 1; cleanRuns = 0 } }   // allenamento infinito
     private(set) var round = 1
     private var base: Song?                // la lezione com'è nel file (ogni giro si mescola da qui)
@@ -601,9 +603,9 @@ final class Tutor: ObservableObject {
         guard let i = i ?? card, let c = song?.cards[safe: i] else { return }
         guard voice else { if asked { playCard(i) }; return }
         speaking = true
-        let text = "\(c.title). \(c.text)"
+        let speech = text("\(c.title). \(c.text)")
             .replacingOccurrences(of: "♯", with: " diesis").replacingOccurrences(of: "♭", with: " bemolle")
-        narrator.speak(text) { [weak self] in
+        narrator.speak(speech) { [weak self] in
             guard let self else { return }
             self.speaking = false
             if self.card == i { self.playCard(i) }
@@ -651,28 +653,66 @@ final class Tutor: ObservableObject {
 
     var scale: [Int] { song?.scale ?? [0, 2, 4, 5, 7, 9, 11] }
 
-    func noteName(_ pc: Int) -> String {
+    private func letter(_ pc: Int) -> String {
         let sharp = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "B♭", "B"]
         let flat = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"]
-        return (song?.info["key"] == "F" ? flat : sharp)[((pc % 12) + 12) % 12]
+        let song = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "G♯", "A", "B♭", "B"]
+        let names = !isLesson ? song : self.song?.info["key"] == "F" ? flat : sharp
+        return names[((pc % 12) + 12) % 12]
     }
 
-    /// "G (Sol)"
-    func bothNames(_ pc: Int) -> String { let n = noteName(pc); return "\(n) (\(italian(n)))" }
+    /// Nome della nota nella notazione scelta
+    func noteName(_ pc: Int) -> String { label(letter(pc)) }
 
-    /// Significato in italiano dei simboli dello step: "La minore: La – Do – Mi · parte dalla 2ª nota della scala di Sol"
+    /// Divide "Am" in ("A", "m"); nil se non è una nota o un accordo.
+    private func chordParts(_ s: String) -> (root: String, quality: String)? {
+        var root = s, q = ""
+        if let l = root.last, l == "m" || l == "°" { q = String(l); root.removeLast() }
+        guard let f = root.first, italianLetters[f] != nil, ["", "♯", "♭"].contains(String(root.dropFirst())) else { return nil }
+        return (root, q)
+    }
+
+    /// Etichetta grande: "Am" → "La m" (ciò che non è nota o accordo resta com'è)
+    func label(_ s: String) -> String {
+        guard italianNames, let (root, q) = chordParts(s) else { return s }
+        return italian(root) + (q == "m" ? " m" : q)
+    }
+
+    /// I testi segnano le note: {G}, {Am} ("La minore"), {Am!} ("La m")
+    func text(_ s: String) -> String {
+        let parts = s.components(separatedBy: "{")
+        return parts[0] + parts.dropFirst().map { part -> String in
+            guard let end = part.firstIndex(of: "}") else { return "{" + part }
+            var n = String(part[..<end])
+            let short = n.hasSuffix("!")
+            if short { n.removeLast() }
+            let rest = part[part.index(after: end)...]
+            if italianNames, !short, let (root, q) = chordParts(n), !q.isEmpty {
+                return italian(root) + (q == "m" ? " minore" : " diminuito") + rest
+            }
+            return label(n) + rest
+        }.joined()
+    }
+
+    /// I titoli vengono dai nomi dei file: "La scala di G" → "La scala di Sol"
+    func titleText(_ s: String) -> String {
+        let w = s.components(separatedBy: " ")
+        guard w.count > 2, ["di", "in", "nero"].contains(w[w.count - 2]) else { return s }
+        return (w.dropLast() + [label(w[w.count - 1])]).joined(separator: " ")
+    }
+
+    /// Significato dei simboli dello step: "La minore: La – Do – Mi · 2m = parte dalla nota 2 della scala di Sol"
     func explain(_ c: Cue) -> String? {
-        guard c.opts["reveal"] == nil else { return nil }        // lì il nome è la risposta
-        var root = c.label
-        let quality = root.last == "m" ? "minore" : root.last == "°" ? "diminuito" : "maggiore"
-        if quality != "maggiore" { root.removeLast() }
-        guard let pc = (0..<12).first(where: { noteName($0) == root }) else { return nil }
-        let name = italian(root)
-        let place = scale.firstIndex(of: pc).map { "\($0 + 1)ª nota della scala di \(italian(song?.info["key"] ?? "C"))" }
-        if c.mode == "exact" || c.mode == "pc" { return name + (place.map { " · " + $0 } ?? "") }
-        let steps = quality == "minore" ? [0, 3, 7] : quality == "diminuito" ? [0, 3, 6] : [0, 4, 7]
-        let notes = steps.map { italian(noteName(pc + $0)) }.joined(separator: " – ")
-        return "\(name) \(quality): \(notes)" + (place.map { " · parte dalla " + $0 } ?? "")
+        guard c.opts["reveal"] == nil, let (root, q) = chordParts(c.label),      // con reveal il nome è la risposta
+              let pc = (0..<12).first(where: { letter($0) == root }) else { return nil }
+        let degree = scale.firstIndex(of: pc).map { $0 + 1 }
+        let place = "della scala di \(label(song?.info["key"] ?? "C"))"
+        if c.mode == "exact" || c.mode == "pc" { return degree.map { "Nota \($0) \(place)" } }
+        let steps = q == "m" ? [0, 3, 7] : q == "°" ? [0, 3, 6] : [0, 4, 7]
+        let quality = q == "m" ? "minore" : q == "°" ? "diminuito" : "maggiore"
+        let notes = steps.map { noteName(pc + $0) }.joined(separator: " – ")
+        let number = c.num.isEmpty ? "" : degree.map { " · \(c.num) = parte dalla nota \($0) \(place)" } ?? ""
+        return "\(label(root)) \(quality): \(notes)\(number)"
     }
 
     /// Le 7 triadi della tonalità: classi di nota, nome e numero.
@@ -680,7 +720,7 @@ final class Tutor: ObservableObject {
         let s = scale
         return (0..<7).map { d in
             let q = [1, 4, 5].contains(d + 1) ? "" : d == 6 ? "°" : "m"
-            return (Set([s[d], s[(d + 2) % 7], s[(d + 4) % 7]]), "\(noteName(s[d]))\(q) (\(d == 6 ? "7°" : "\(d + 1)\(q)"))")
+            return (Set([s[d], s[(d + 2) % 7], s[(d + 4) % 7]]), "\(label(letter(s[d]) + q)) (\(d == 6 ? "7°" : "\(d + 1)\(q)"))")
         }
     }
 
@@ -698,7 +738,7 @@ final class Tutor: ObservableObject {
         stepIndex += 1
         hits += 1
         satisfied = []; seqPos = 0; recent = []; anchor = nil
-        say(c.opts["reveal"].map { "Giusto: \($0)" } ?? text, true)
+        say(c.opts["reveal"].map { "Giusto: " + self.text($0) } ?? text, true)
     }
 
     /// Note dell'accordo che stai costruendo: suonate nell'ultimo secondo o ancora tenute.
@@ -715,7 +755,7 @@ final class Tutor: ObservableObject {
             && waitAt(steps[stepIndex]) - time <= lessonTolerance
         if !blockingNear, i >= 0, let c = steps[i].cue, !c.blocks {
             if c.mode == "free" {
-                if scale.contains(pc) { flash[p] = true; hits += 1 } else { wrong(p, "\(bothNames(pc)) è fuori dalla scala") }
+                if scale.contains(pc) { flash[p] = true; hits += 1 } else { wrong(p, "\(noteName(pc)) è fuori dalla scala") }
             } else {
                 wrong(p, "Shh: ascolta, poi tocca a te")
             }
@@ -727,25 +767,25 @@ final class Tutor: ObservableObject {
 
         switch c.mode {
         case "exact":
-            guard s.pitches.contains(p) else { return wrong(p, "Non è \(c.label): riprova") }
+            guard s.pitches.contains(p) else { return wrong(p, "Non è \(label(c.label)): riprova") }
             satisfied.insert(p); flash[p] = true
             if satisfied.isSuperset(of: s.pitches) { pass(c, "Giusto!") }
 
         case "pc":
-            guard target.contains(pc) else { return wrong(p, "Quello è \(bothNames(pc))") }
+            guard target.contains(pc) else { return wrong(p, "Quello è \(noteName(pc))") }
             flash[p] = true
-            pass(c, "Giusto: \(bothNames(pc))")
+            pass(c, "Giusto: \(noteName(pc))")
 
         case "seq":
             guard seqPos < s.order.count else { return }
             guard pc == Int(s.order[seqPos]) % 12 else {
                 // si resta sulla nota che il brano sta aspettando
-                return wrong(p, "Riprova: ora \(bothNames(Int(s.order[seqPos]) % 12))")
+                return wrong(p, "Riprova: ora \(noteName(Int(s.order[seqPos]) % 12))")
             }
             flash[p] = true
             anchor = Int(p)
             seqPos += 1
-            if seqPos >= s.order.count { pass(c, "Bene, \(c.label) una nota alla volta!") }
+            if seqPos >= s.order.count { pass(c, "Bene, \(label(c.label)) una nota alla volta!") }
 
         case "word":
             let now = Date()
@@ -762,7 +802,7 @@ final class Tutor: ObservableObject {
             let now = Date()
             guard target.contains(pc) else {
                 recent.removeAll { !pressed.contains($0.pitch) }
-                return wrong(p, "\(bothNames(pc)) non è nella parola \(c.label)")
+                return wrong(p, "\(noteName(pc)) non è nella parola \(label(c.label))")
             }
             flash[p] = true
             strike(p, now)
@@ -775,7 +815,7 @@ final class Tutor: ObservableObject {
                 return say("Accordo giusto, ma suonalo nella zona arancione", false)
             }
             if let b = c.opts["bass"].flatMap({ Int($0) }), Int(voicing[0]) % 12 != b {
-                return say("Giusto, ma con \(bothNames(b)) in basso", false)
+                return say("Giusto, ma con \(noteName(b)) in basso", false)
             }
             if c.opts["unique"] != nil {
                 guard !usedVoicings.contains(voicing) else { return say("Già fatto così: cambia rivolto o zona", false) }
@@ -786,7 +826,7 @@ final class Tutor: ObservableObject {
                 if far { return say("Giusto, ma muovi meno le dita (max 3 semitoni)", false) }
             }
             lastVoicing = voicing
-            pass(c, "Giusto! Con \(bothNames(Int(voicing[0]) % 12)) in basso")
+            pass(c, "Giusto! Con \(noteName(Int(voicing[0]) % 12)) in basso")
         }
     }
 }

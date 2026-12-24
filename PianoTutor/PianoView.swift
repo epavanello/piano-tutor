@@ -54,8 +54,6 @@ struct Keyboard {
     }
 }
 
-let letterNames = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "G♯", "A", "B♭", "B"]
-let noteNames = ["Do", "Do♯", "Re", "Mi♭", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "Si♭", "Si"]
 let rightColor = Color(red: 0.35, green: 0.85, blue: 0.45)
 let leftColor = Color(red: 0.35, green: 0.6, blue: 1.0)
 let lessonBlue = Color(red: 0.07, green: 0.71, blue: 0.91)     // gradi maggiori (come nel video)
@@ -117,7 +115,7 @@ struct ContentView: View {
                 Group {
                     if tutor.demo != nil {                  // l'esempio sta scendendo: fagli spazio
                         HStack {
-                            Text(cards[i].title).font(.subheadline.bold()).lineLimit(1)
+                            Text(tutor.text(cards[i].title)).font(.subheadline.bold()).lineLimit(1)
                             Spacer()
                             Button { tutor.stopDemo() } label: { Label("Testo", systemImage: "text.alignleft") }.buttonStyle(.bordered)
                         }
@@ -140,7 +138,7 @@ struct ContentView: View {
                     if let recap = tutor.song?.recap, !recap.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("COSA HAI IMPARATO").font(.caption2.bold()).foregroundStyle(cardViolet)
-                            ForEach(recap, id: \.self) { Text("• " + $0).font(.subheadline) }
+                            ForEach(recap, id: \.self) { Text("• " + tutor.text($0)).font(.subheadline) }
                         }
                         .frame(maxWidth: 360, alignment: .leading)
                         .padding(12)
@@ -161,14 +159,14 @@ struct ContentView: View {
         }
         .background(Color(white: 0.08))
         .sheet(isPresented: $importing) {
-            LibraryView(current: tutor.title, done: tutor.done) { tutor.load(url: $0) }
+            LibraryView(current: tutor.title, done: tutor.done, titleText: tutor.titleText) { tutor.load(url: $0) }
         }
     }
 
     private var toolbar: some View {
         HStack(spacing: 12) {
             Button { importing = true } label: { Image(systemName: "music.note.list") }
-            Text(tutor.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(tutor.isLesson ? tutor.titleText(tutor.title) : tutor.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if tutor.isLesson {
                 if !(tutor.song?.cards.isEmpty ?? true) {
@@ -196,6 +194,8 @@ struct ContentView: View {
             }
             .pickerStyle(.menu).fixedSize()
             }
+            Button { tutor.italianNames.toggle() } label: { Text(tutor.italianNames ? "Do" : "C").font(.body.bold()).frame(width: 28) }
+                .accessibilityLabel("Nomi delle note")
             HStack(spacing: 4) {
                 Image(systemName: "tortoise.fill").font(.caption)
                 Slider(value: $tutor.speed, in: 0.2...1.2).frame(width: 90)
@@ -284,7 +284,7 @@ struct ContentView: View {
                 if practice && !silver {
                     ctx.stroke(Path(roundedRect: rect, cornerRadius: 5), with: .color(.white.opacity(0.35)), lineWidth: 1)
                     if rect.height > 22 && s.w > 18 {
-                        let name = noteNames[pitch % 12]
+                        let name = tutor.noteName(pitch)
                         ctx.draw(Text(name).font(.system(size: min(12, s.w * 0.4), weight: .bold)).foregroundColor(.black.opacity(0.7)),
                                  at: CGPoint(x: rect.midX, y: rect.maxY - 9))
                     }
@@ -335,7 +335,7 @@ struct ContentView: View {
             ctx.stroke(Path(roundedRect: r.insetBy(dx: lw / 2, dy: lw / 2), cornerRadius: 3),
                        with: .color(nextAmber.opacity(pulse)), lineWidth: lw)
             let d = min(r.width * 0.36, 12)
-            let up = labelHeight(r.width, black: Keyboard.isBlack(p))       // subito sopra le scritte
+            let up = labelHeight(p, r.width)       // subito sopra le scritte
             ctx.fill(Path(ellipseIn: CGRect(x: r.midX - d / 2, y: r.maxY - max(up, lw + 4) - 2 - d, width: d, height: d)),
                      with: .color(nextAmber))
         }
@@ -371,45 +371,47 @@ struct ContentView: View {
         }
     }
 
-    // Scritte in fondo a ogni tasto: numero nella scala (lezioni), lettera, nome italiano.
-    private func labelSizes(_ w: CGFloat, black: Bool) -> (main: CGFloat, small: CGFloat) {
-        black ? (min(14, w * 0.56), w < 22 ? 0 : min(12, w * 0.36)) : (min(16, w * 0.46), min(12, w * 0.36))
+    // Scritte in fondo a ogni tasto: numero nella scala (lezioni) sopra il nome della nota.
+    /// "Sol♯" non entra in un tasto nero stretto: il segno va a capo.
+    private func keyLabel(_ p: Int, _ w: CGFloat) -> (lines: [String], size: CGFloat) {
+        let name = tutor.noteName(p), black = Keyboard.isBlack(p)
+        if !black || !tutor.italianNames { return ([name], degreeSize(w, black: black)) }
+        return w < 24 ? ([String(name.dropLast()), String(name.suffix(1))], min(10, w * 0.54)) : ([name], min(14, w * 0.41))
     }
+
+    private func degreeSize(_ w: CGFloat, black: Bool) -> CGFloat { black ? min(14, w * 0.56) : min(16, w * 0.46) }
 
     /// Lezioni senza aiuto: tasti nudi, come su un piano vero (le schede di spiegazione le tengono).
     private func showLabels(_ w: CGFloat) -> Bool {
         w > 12 && (!tutor.isLesson || tutor.hints || tutor.card != nil)
     }
 
-    private func labelHeight(_ w: CGFloat, black: Bool) -> CGFloat {
+    private func labelHeight(_ p: Int, _ w: CGFloat) -> CGFloat {
         guard showLabels(w) else { return 0 }
-        let z = labelSizes(w, black: black)
-        return 6 + z.small * 1.15 + z.main * (tutor.isLesson ? 2.15 : 1.1)
+        let l = keyLabel(p, w)
+        return 7 + l.size * 1.05 * CGFloat(l.lines.count) + (tutor.isLesson ? degreeSize(w, black: Keyboard.isBlack(p)) * 1.05 : 0)
     }
 
     private func drawLabels(ctx: GraphicsContext, kb: Keyboard, rollH: CGFloat, keyH: CGFloat) {
         for p in Keyboard.lowest...Keyboard.highest where kb.onScreen(p) {
             let s = kb.span(p), black = Keyboard.isBlack(p)
             guard showLabels(s.w) else { continue }
-            let z = labelSizes(s.w, black: black)
+            let l = keyLabel(p, s.w)
             let degree = tutor.isLesson ? tutor.scale.firstIndex(of: p % 12) : nil
-            let name = tutor.isLesson ? tutor.noteName(p) : letterNames[p % 12]
             let alpha = tutor.isLesson && degree == nil ? 0.4 : 1.0     // fuori dalla scala: in secondo piano
             let x = s.x + s.w / 2
-            var y = rollH + (black ? keyH * 0.62 : keyH - 2) - 4
-            if z.small > 0 {
-                ctx.draw(Text(italian(name)).font(.system(size: z.small, weight: .medium))
-                            .foregroundColor(Color(white: black ? 0.84 : 0.33).opacity(alpha)),
-                         at: CGPoint(x: x, y: y - z.small * 0.5))
-                y -= z.small * 1.15
+            var y = rollH + (black ? keyH * 0.62 : keyH - 2) - 5
+            for line in l.lines.reversed() {
+                ctx.draw(Text(line).font(.system(size: l.size, weight: .bold))
+                            .foregroundColor((black ? Color.white : Color(white: 0.1)).opacity(alpha)),
+                         at: CGPoint(x: x, y: y - l.size * 0.5))
+                y -= l.size * 1.05
             }
-            ctx.draw(Text(name).font(.system(size: z.main, weight: .bold))
-                        .foregroundColor((black ? Color.white : Color(white: 0.1)).opacity(alpha)),
-                     at: CGPoint(x: x, y: y - z.main * 0.5))
             if let degree {
-                ctx.draw(Text("\(degree + 1)").font(.system(size: z.main, weight: .bold))
+                let size = degreeSize(s.w, black: black)
+                ctx.draw(Text("\(degree + 1)").font(.system(size: size, weight: .bold))
                             .foregroundColor(black ? lessonBlue : Color(red: 0.01, green: 0.52, blue: 0.78)),
-                         at: CGPoint(x: x, y: y - z.main * 1.6))
+                         at: CGPoint(x: x, y: y - size * 0.5))
             }
         }
     }
@@ -430,10 +432,10 @@ struct ContentView: View {
         var y: CGFloat = 50
         let x: CGFloat = 18
         if let goal = tutor.song?.info["goal"], tutor.time < (tutor.steps.first?.time ?? 0) + 0.5 {
-            ctx.draw(Text(goal).font(.system(size: 15)).foregroundColor(.white.opacity(0.75)),
+            ctx.draw(Text(tutor.text(goal)).font(.system(size: 15)).foregroundColor(.white.opacity(0.75)),
                      at: CGPoint(x: x, y: 14), anchor: .topLeading)
         }
-        let big = Text(cue.label).font(.system(size: 58, weight: .bold, design: .rounded)).foregroundColor(.white)
+        let big = Text(tutor.label(cue.label)).font(.system(size: 58, weight: .bold, design: .rounded)).foregroundColor(.white)
         let num = Text("  " + cue.num).font(.system(size: 36, weight: .bold, design: .rounded)).foregroundColor(numColor(cue.num))
         ctx.draw(Text("\(big)\(num)"), at: CGPoint(x: x, y: y), anchor: .topLeading)
         y += 70
@@ -442,7 +444,7 @@ struct ContentView: View {
                      at: CGPoint(x: x, y: y), anchor: .topLeading)
             y += 22
         }
-        ctx.draw(Text(cue.say).font(.system(size: 19, weight: .semibold)).foregroundColor(.white),
+        ctx.draw(Text(tutor.text(cue.say)).font(.system(size: 19, weight: .semibold)).foregroundColor(.white),
                  at: CGPoint(x: x, y: y), anchor: .topLeading)
         y += 28
         if tutor.hints, let freedom = tutor.freedom(cue) {
@@ -483,8 +485,8 @@ struct CardView: View {
                 }
             }
             .font(.caption2.bold()).foregroundStyle(cardViolet)
-            Text(card.title).font(.title3.bold())
-            Text(card.text).font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(tutor.text(card.title)).font(.title3.bold())
+            Text(tutor.text(card.text)).font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !card.keys.isEmpty {
                 Text("I tasti viola sono quelli di cui si parla: prova a suonarli.")
                     .font(.caption).foregroundStyle(cardViolet)
