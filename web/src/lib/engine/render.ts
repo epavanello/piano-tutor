@@ -1,7 +1,7 @@
 // Canvas drawing: falling notes, hit line, keyboard, lesson zone and key labels.
 import { geom, HI, isBlack, LO } from './keyboard';
 import type { Fx } from './fx';
-import { italian, LEFT, RIGHT, type RGB, type Tutor } from './tutor.svelte';
+import { DEMO_LEAD, italian, LEFT, RIGHT, type RGB, type Tutor } from './tutor.svelte';
 
 const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
 const FONT = "'Geist Variable', system-ui, sans-serif";
@@ -45,17 +45,31 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 
 	// falling notes
 	const song = T.song;
-	if (song) {
+	if (T.demo) drawDemo(g, T, kb, rollH);
+	else if (song) {
 		const label = `600 ${Math.min(12, kb.whiteW * 0.4)}px ${FONT}`;
 		for (const n of song.notes) {
 			if (n.end < t) continue;
 			if (n.start > t + T.lookAhead) break;
-			if (n.drum || T.isHidden(n) || !kb.onScreen(n.pitch)) continue;
-			const [x, w] = kb.span(n.pitch);
+			if (n.drum || T.isHidden(n)) continue;
+			const { pitch, ghosts } = T.lanes(n);
 			const yB = Math.min(rollH, rollH - (n.start - t) * pps);
 			const yT = rollH - (n.end - t) * pps;
 			const practice = T.isPractice(n) || T.hand === 'none';
 			const h = Math.max(yB - yT - 1, 4);
+			// same note, other octaves: just as right
+			for (const p of ghosts) {
+				if (!kb.onScreen(p)) continue;
+				const [gx, gw] = kb.span(p);
+				rr(g, gx + 2, yT + 0.5, gw - 4, h - 1, Math.min(gw / 2.5, 6));
+				g.fillStyle = 'rgba(251,191,36,.13)';
+				g.fill();
+				g.strokeStyle = 'rgba(251,191,36,.35)';
+				g.lineWidth = 1;
+				g.stroke();
+			}
+			if (!kb.onScreen(pitch)) continue;
+			const [x, w] = kb.span(pitch);
 			const rx = x + 1.5;
 			const rw = w - 3;
 			const r = Math.min(rw / 2.5, 6);
@@ -78,7 +92,7 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 				g.fillStyle = 'rgba(0,0,0,0.65)';
 				g.font = label;
 				g.textAlign = 'center';
-				g.fillText(keyName(T, n.pitch), rx + rw / 2, yT + h - 6);
+				g.fillText(keyName(T, pitch), rx + rw / 2, yT + h - 6);
 			}
 		}
 	}
@@ -99,17 +113,27 @@ export function draw(g: CanvasRenderingContext2D, W: number, H: number, T: Tutor
 	// keyboard
 	// "next" keys: amber outline + soft pulse, so they never look like the green key you are pressing
 	const exp = T.card !== null ? new Set<number>() : T.expected;
+	const alt = T.card !== null ? new Set<number>() : T.altKeys;
 	const demo = T.cardKeys;
 	const pulse = 0.55 + 0.45 * Math.sin(performance.now() / 180);
 	const keyColor = (p: number, black: boolean) => {
 		if (T.pressed.has(p)) return T.flash[p] === false ? '#ef4444' : '#22c55e';
 		if (demo.has(p)) return black ? '#7c3aed' : '#ddd6fe';
-		if (exp.has(p)) return black ? '#78350f' : '#fef3c7';
+		if (exp.has(p)) return black ? '#92400e' : '#fde68a';
+		if (alt.has(p)) return black ? '#451a03' : '#fef9e7';
 		if (glow.has(p)) return silver ? 'rgb(204,224,255)' : rgba(glow.get(p)!, 0.85);
 		return null;
 	};
 	const ring = (p: number, x: number, w: number, h: number, r: number[]) => {
-		if (!exp.has(p) || T.pressed.has(p)) return;
+		if (T.pressed.has(p)) return;
+		if (alt.has(p)) {
+			g.strokeStyle = 'rgba(245,158,11,.45)';
+			g.lineWidth = 1.5;
+			g.beginPath();
+			g.roundRect(x + 1.5, rollH + 1.5, w - 3, h - 3, r);
+			g.stroke();
+		}
+		if (!exp.has(p)) return;
 		g.strokeStyle = `rgba(251,191,36,${pulse})`;
 		g.lineWidth = Math.max(3, w * 0.12);
 		g.beginPath();
@@ -194,6 +218,32 @@ function drawLesson(
 		g.font = `700 12px ${FONT}`;
 		g.textAlign = 'center';
 		g.fillText('zone', (x0 + x1) / 2, rollH - 10);
+	}
+}
+
+/** Example of the open card: violet notes, two seconds of notice. */
+function drawDemo(
+	g: CanvasRenderingContext2D,
+	T: Tutor,
+	kb: ReturnType<typeof geom>,
+	rollH: number
+) {
+	const t = T.demoTime;
+	const pps = rollH / DEMO_LEAD;
+	g.textAlign = 'center';
+	for (const n of T.demo!.notes) {
+		if (n.end < t || n.start > t + DEMO_LEAD || !kb.onScreen(n.pitch)) continue;
+		const [x, w] = kb.span(n.pitch);
+		const yB = Math.min(rollH, rollH - (n.start - t) * pps);
+		const h = Math.max(yB - (rollH - (n.end - t) * pps) - 1, 4);
+		g.fillStyle = '#a78bfa';
+		rr(g, x + 1.5, yB - h, w - 3, h, Math.min(w / 2.5, 6));
+		g.fill();
+		if (h > 22 && w > 18) {
+			g.fillStyle = 'rgba(0,0,0,.7)';
+			g.font = `600 ${Math.min(12, w * 0.4)}px ${FONT}`;
+			g.fillText(keyName(T, n.pitch), x + w / 2, yB - 6);
+		}
 	}
 }
 

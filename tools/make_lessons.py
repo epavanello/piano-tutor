@@ -9,7 +9,9 @@ Ogni lezione è un MIDI con:
 Modi: exact (note esatte), pc (lettera in qualsiasi ottava), seq (note una alla volta in ordine),
       chord (accordo in qualsiasi ottava/rivolto; opzioni zone=lo-hi, bass=pc, unique, near),
       word (un accordo qualsiasi della tonalità), free (improvvisa: conta le note in scala),
-      listen (ascolta, non suonare). nohint nasconde l'aiuto e le note della band.
+      listen (ascolta, non suonare). mix=n:da:a (in @lesson): in allenamento infinito i gruppi di n step si mescolano a ogni giro
+      (solo quelli tra da e a); senza mix l'ordine resta fisso.
+      nohint nasconde l'aiuto e le note della band.
 """
 import mido, os, random, re
 
@@ -207,6 +209,7 @@ class Lesson:
             ev = []
             if metas:
                 ev.append((0, 0, mido.MetaMessage('set_tempo', tempo=mido.bpm2tempo(self.bpm))))
+                self.info['end'] = round(self.t * 60 / self.bpm, 3)     # fine dell'ultimo step
                 info = '|'.join(f'{k}={v}' for k, v in self.info.items())
                 ev.append((0, 0, mido.MetaMessage('text', text='@lesson|' + info)))
                 for txt in self.cards + self.recaps: ev.append((0, 0, mido.MetaMessage('text', text=txt)))
@@ -235,7 +238,7 @@ from lesson_story import STORY
 
 
 # ───────────── 1 · Lettere ─────────────
-@lesson('1 Lettere - 01 Le 7 lettere', "L'alfabeto della musica ha 7 lettere. Trova quella chiesta, in qualsiasi ottava.")
+@lesson('1 Lettere - 01 Le 7 lettere', "L'alfabeto della musica ha 7 lettere. Trova quella chiesta, in qualsiasi ottava.", mix='1')
 def _(L):
     for pc in random.sample(L.scale, 7) + random.sample(L.scale, 4):
         L.pc_step(pc, L.name(pc))
@@ -247,7 +250,7 @@ def _(L):
     for p in [79, 78, 76, 74, 72, 71, 69, 67]:
         L.exact(p, 'E ora scendi')
 
-@lesson('1 Lettere - 03 Lettere = numeri', 'Ogni lettera ha un numero da 1 a 7. I numeri restano uguali in ogni tonalità.')
+@lesson('1 Lettere - 03 Lettere = numeri', 'Ogni lettera ha un numero da 1 a 7. I numeri restano uguali in ogni tonalità.', mix='1')
 def _(L):
     for pc in random.sample(L.scale, 7) + random.sample(L.scale, 5):
         n = L.scale.index(pc) + 1
@@ -266,20 +269,20 @@ def _(L):
 
 
 # ───────────── 2 · Parole ─────────────
-@lesson('2 Parole - 05 Costruisci una parola', 'Una parola è una triade: prendi una nota, salta una lettera, prendi la successiva, salta, prendi (1 – 3 – 5).')
+@lesson('2 Parole - 05 Costruisci una parola', 'Una parola è una triade: prendi una nota, salta una lettera, prendi la successiva, salta, prendi (1 – 3 – 5).', mix='2')
 def _(L):
     for d in range(1, 7):
         L.broken(d, say='Impila 1 – 3 – 5 partendo da ' + L.name(L.triad(d)[0]))
         L.block(d, say='Ora tutte insieme')
 
-@lesson('2 Parole - 06 Maggiori e minori', '1, 4 e 5 sono maggiori (allegri); 2m, 3m e 6m sono minori (malinconici).')
+@lesson('2 Parole - 06 Maggiori e minori', '1, 4 e 5 sono maggiori (allegri); 2m, 3m e 6m sono minori (malinconici).', mix='1:1')
 def _(L):
     L.listen([1, 6], 3, 'Ascolta: maggiore (1) poi minore (6m)')
     for d in [1, 4, 5]: L.block(d, 'Maggiore: suona ' + L.chord(d)[1])
     for d in [2, 3, 6]: L.block(d, 'Minore: suona ' + L.chord(d)[1])
     for d in random.sample([1, 2, 3, 4, 5, 6], 6): L.block(d, 'Maggiore o minore?')
 
-@lesson('2 Parole - 07 Trova la parola', 'Le sei parole che reggono l’80% della musica. Vale qualsiasi rivolto e ottava.')
+@lesson('2 Parole - 07 Trova la parola', 'Le sei parole che reggono l’80% della musica. Vale qualsiasi rivolto e ottava.', mix='1')
 def _(L):
     for d in random.sample(range(1, 7), 6) + random.sample(range(1, 7), 6):
         L.block(d, 'Suona l’accordo (qualsiasi rivolto)')
@@ -292,38 +295,38 @@ def _(L):
 
 
 # ───────────── 3 · Le 3 B ─────────────
-@lesson('3 Le 3 B - 09 Block', 'Prima B: block, tutte e tre le note insieme.')
+@lesson('3 Le 3 B - 09 Block', 'Prima B: block, tutte e tre le note insieme.', mix='1')
 def _(L):
     for d in [1, 4, 5, 1, 6, 4, 5, 1]: L.block(d)
 
-@lesson('3 Le 3 B - 10 Broken', 'Seconda B: broken, una nota alla volta dal basso verso l’alto.')
+@lesson('3 Le 3 B - 10 Broken', 'Seconda B: broken, una nota alla volta dal basso verso l’alto.', mix='1')
 def _(L):
     for d in [1, 4, 5, 6, 2, 1]: L.broken(d)
 
-@lesson('3 Le 3 B - 11 Back and forth', 'Terza B: avanti e indietro tra le note, schema 1 – 5 – 3 – 5.')
+@lesson('3 Le 3 B - 11 Back and forth', 'Terza B: avanti e indietro tra le note, schema 1 – 5 – 3 – 5.', mix='1')
 def _(L):
     for d in [1, 4, 5, 1, 6, 4]: L.back(d)
 
-@lesson('3 Le 3 B - 12 Mix delle 3 B', 'Stessa parola, tre modi di dirla.')
+@lesson('3 Le 3 B - 12 Mix delle 3 B', 'Stessa parola, tre modi di dirla.', mix='3')
 def _(L):
     for d in [1, 4, 5, 6]:
         L.block(d); L.broken(d); L.back(d)
 
 
 # ───────────── 4 · Travel ─────────────
-@lesson('4 Travel - 13 Stesso accordo tre posti', 'Travel: stesso significato, voce diversa. Porta la parola nella zona arancione.')
+@lesson('4 Travel - 13 Stesso accordo tre posti', 'Travel: stesso significato, voce diversa. Porta la parola nella zona arancione.', mix='1')
 def _(L):
     for d, z in [(1, 'bassa'), (1, 'media'), (1, 'alta'), (4, 'alta'), (4, 'media'), (4, 'bassa'), (5, 'media'), (5, 'alta')]:
         L.block(d, f'Suonalo in zona {z}', zone=z)
 
-@lesson('4 Travel - 14 I rivolti', 'Puoi mettere in basso qualsiasi nota della parola: sono i rivolti.')
+@lesson('4 Travel - 14 I rivolti', 'Puoi mettere in basso qualsiasi nota della parola: sono i rivolti.', mix='1')
 def _(L):
     for d in [1, 4, 5]:
         for i in range(3):
             pc = L.triad(d)[i]
             L.block(d, f'Con {L.name(pc)} in basso', bass_pc=pc)
 
-@lesson('4 Travel - 15 Travel a 3 battiti', 'Cambia zona ogni 3 battiti, come nel video. Ascolta il metronomo.', bpm=60)
+@lesson('4 Travel - 15 Travel a 3 battiti', 'Cambia zona ogni 3 battiti, come nel video. Ascolta il metronomo.', bpm=60, mix='1')
 def _(L):
     zs = ['bassa', 'media', 'alta']
     for d in [1, 1, 1, 4, 4, 4, 5, 5, 5, 1, 1, 1]:
@@ -354,7 +357,7 @@ def _(L):
     L.listen([1, 5, 6, 4], 2, 'Ascolta la frase')
     phrase(L, [1, 5, 6, 4], 'Pattern 2', 3)
 
-@lesson('5 Frasi - 19 Altre frasi', 'Altre frasi famose: 1 – 4 – 5 – 1, 6m – 4 – 1 – 5, 1 – 6m – 4 – 5.')
+@lesson('5 Frasi - 19 Altre frasi', 'Altre frasi famose: 1 – 4 – 5 – 1, 6m – 4 – 1 – 5, 1 – 6m – 4 – 5.', mix='9')
 def _(L):
     for ds in ([1, 4, 5, 1], [6, 4, 1, 5], [1, 6, 4, 5]):
         L.listen(ds, 2, 'Ascolta, poi ripeti')
@@ -371,7 +374,7 @@ def _(L):
     for (d, z) in [(1, 'bassa'), (5, 'media'), (6, 'alta'), (4, 'media'), (1, 'alta'), (5, 'alta'), (6, 'media'), (4, 'bassa')]:
         L.block(d, f'1 – 5 – 6m – 4 in zona {z}', zone=z)
 
-@lesson('5 Frasi - 22 Indovina la frase', 'Ascolta la frase e ripetila senza aiuti: trova le parole a orecchio.')
+@lesson('5 Frasi - 22 Indovina la frase', 'Ascolta la frase e ripetila senza aiuti: trova le parole a orecchio.', mix='5')
 def _(L):
     for ds in ([1, 5, 6, 4], [1, 4, 5, 1], [6, 4, 1, 5]):
         L.listen(ds, 2, 'Ascolta bene…', nohint=1)
@@ -381,7 +384,7 @@ def _(L):
 
 
 # ───────────── 6 · Orecchio ─────────────
-@lesson('6 Orecchio - 23 Lascia suonare', 'Un solo accordo, tenuto: ascolta tutto quello che c’è dentro.', bpm=60)
+@lesson('6 Orecchio - 23 Lascia suonare', 'Un solo accordo, tenuto: ascolta tutto quello che c’è dentro.', bpm=60, mix='2')
 def _(L):
     for d in [1, 6, 4]:
         L.listen([d], 8, f'Ascolta {L.chord(d)[1]} respirare, non suonare', label=L.chord(d)[1])
@@ -393,7 +396,7 @@ def _(L):
         L.word('Primo accordo: uno qualsiasi della tonalità')
         L.word('Secondo: cosa è cambiato?')
 
-@lesson('6 Orecchio - 25 Bill Evans 5 modi', 'Come Bill Evans: un solo accordo in modi sempre diversi (rivolto, zona, ottava).')
+@lesson('6 Orecchio - 25 Bill Evans 5 modi', 'Come Bill Evans: un solo accordo in modi sempre diversi (rivolto, zona, ottava).', mix='5')
 def _(L):
     for d in [1, 6]:
         L.block(d, 'Primo modo', unique=1)
@@ -408,7 +411,7 @@ def _(L):
         L.clicks(4)
         L.block(d, 'Giro pulito → più veloce', beats=4)
 
-@lesson('7 Lento e veloce - 27 Guarda avanti', 'Guarda la parola che sta scendendo: anticipa con gli occhi, suona quando arriva.', bpm=84)
+@lesson('7 Lento e veloce - 27 Guarda avanti', 'Guarda la parola che sta scendendo: anticipa con gli occhi, suona quando arriva.', bpm=84, mix='4')
 def _(L):
     for ds in ([1, 5, 2, 4], [6, 4, 1, 5], [1, 6, 4, 5], [4, 5, 3, 6]):
         for d in ds: L.block(d, 'Guarda già la prossima', beats=2)
@@ -420,14 +423,14 @@ def _(L):
     for _ in range(4):
         for d in [1, 5, 6, 4]: L.free(d)
 
-@lesson('8 Freestyle - 29 Freestyle con i numeri', 'Vedi solo il numero: scegli tu il rivolto, la zona e quale delle 3 B.')
+@lesson('8 Freestyle - 29 Freestyle con i numeri', 'Vedi solo il numero: scegli tu il rivolto, la zona e quale delle 3 B.', mix='4')
 def _(L):
     for ds in ([1, 5, 6, 4], [1, 4, 5, 1], [6, 4, 1, 5]):
         for d in ds:
             pcs, name, num = L.chord(d)
             L.block((pcs, num, ''), 'Tocca a te: come vuoi', nohint=1, reveal=f'{num} = {name}')
 
-@lesson('8 Freestyle - 30 Domanda e risposta', 'La band fa una domanda di 4 note, tu rispondi con 4 note tue.', bpm=76)
+@lesson('8 Freestyle - 30 Domanda e risposta', 'La band fa una domanda di 4 note, tu rispondi con 4 note tue.', bpm=76, mix='2')
 def _(L):
     for d in [1, 4, 5, 1, 6, 4]:
         pcs = L.triad(d)
@@ -442,17 +445,17 @@ def _(L):
 
 
 # ───────────── 9 · Altre tonalità ─────────────
-@lesson('9 Altre tonalità - 32 Parole in C', 'Tonalità di C: tutti tasti bianchi. I numeri non cambiano, cambiano le lettere.', key='C')
+@lesson('9 Altre tonalità - 32 Parole in C', 'Tonalità di C: tutti tasti bianchi. I numeri non cambiano, cambiano le lettere.', key='C', mix='1')
 def _(L):
     for d in random.sample(range(1, 7), 6) + random.sample(range(1, 7), 6):
         L.block(d, 'Suona l’accordo in C')
 
-@lesson('9 Altre tonalità - 33 Frasi in D', 'Tonalità di D (F♯ e C♯): stesse frasi, altre lettere.', key='D')
+@lesson('9 Altre tonalità - 33 Frasi in D', 'Tonalità di D (F♯ e C♯): stesse frasi, altre lettere.', key='D', mix='1:0:6')
 def _(L):
     for d in random.sample(range(1, 7), 6): L.block(d, 'Le parole in D')
     phrase(L, [1, 5, 6, 4], 'Pattern 2 in D', 2)
 
-@lesson('9 Altre tonalità - 34 Frasi in F', 'Tonalità di F (un B♭): stesse frasi, altre lettere.', key='F')
+@lesson('9 Altre tonalità - 34 Frasi in F', 'Tonalità di F (un B♭): stesse frasi, altre lettere.', key='F', mix='1:0:6')
 def _(L):
     for d in random.sample(range(1, 7), 6): L.block(d, 'Le parole in F')
     phrase(L, [1, 4, 5, 1], 'Frase in F', 2)
