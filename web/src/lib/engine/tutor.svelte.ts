@@ -826,7 +826,34 @@ export class Tutor {
 		this.reveal([...(this.steps[this.stepIndex]?.pitches ?? [])]);
 	}
 
+	/** next card, or start playing from the last one */
+	nextCard() {
+		if (this.card === null) return;
+		if (this.card + 1 < (this.song?.cards.length ?? 0)) {
+			this.card++;
+			this.explainCard();
+		} else {
+			this.closeCards();
+			this.setPlaying(true);
+		}
+	}
+
+	/** rightmost key seen on the MIDI keyboard (61 keys end at 96, 88 at 108) */
+	private topKey = prefs.get('topKey', 96);
+	/** Hands-free "next": the last key of the keyboard moves on through cards and finished lessons. */
+	private shortcut(p: number) {
+		if (p < this.topKey) return false;
+		if (p > this.topKey) prefs.set('topKey', (this.topKey = p));
+		if (this.showDone) {
+			this.showDone = false;
+			this.onNext?.();
+		} else if (this.card !== null) this.nextCard();
+		else return false;
+		return true;
+	}
+
 	noteOn(p: number, fromScreen: boolean) {
+		if (!fromScreen && this.shortcut(p)) return;
 		this.pressed.add(p);
 		if (this.soundOn || fromScreen) sound.play(p, 0.85);
 		if (this.card !== null) return; // reading the explanation: free play, nothing starts

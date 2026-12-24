@@ -17,13 +17,9 @@
 	const card = $derived(i !== null ? cards[i] : null);
 	const last = $derived(i !== null && i === cards.length - 1);
 
-	function go(d: number) {
-		T.card = Math.max(0, Math.min(cards.length - 1, (T.card ?? 0) + d));
+	function back() {
+		T.card = Math.max(0, (T.card ?? 0) - 1);
 		T.explainCard();
-	}
-	function start() {
-		T.closeCards();
-		T.setPlaying(true);
 	}
 </script>
 
@@ -85,16 +81,19 @@
 					</Button>
 					<span class="flex-1"></span>
 					{#if i > 0}
-						<Button variant="ghost" size="icon" aria-label="Indietro" onclick={() => go(-1)}>
+						<Button variant="ghost" size="icon" aria-label="Indietro" onclick={back}>
 							<ArrowLeft />
 						</Button>
 					{/if}
 					{#if last}
-						<Button onclick={start}><Play class="fill-current" /> Inizia</Button>
+						<Button onclick={() => T.nextCard()}><Play class="fill-current" /> Inizia</Button>
 					{:else}
-						<Button onclick={() => go(1)}>Avanti <ArrowRight /></Button>
+						<Button onclick={() => T.nextCard()}>Avanti <ArrowRight /></Button>
 					{/if}
 				</div>
+				{#if T.midiDevices.length}
+					<p class="mt-3 text-right text-xs text-zinc-400">Ultimo tasto a destra del piano = avanti</p>
+				{/if}
 			</section>
 		{/key}
 	</div>
