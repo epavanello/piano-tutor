@@ -501,12 +501,15 @@ struct CardView: View {
                     Button { tutor.showCard(index - 1) } label: { Image(systemName: "arrow.left") }
                 }
                 if index == count - 1 {
-                    Button { tutor.closeCards(); tutor.isPlaying = true } label: { Label("Inizia", systemImage: "play.fill") }
+                    Button { tutor.nextCard() } label: { Label("Inizia", systemImage: "play.fill") }
                         .buttonStyle(.borderedProminent)
                 } else {
-                    Button { tutor.showCard(index + 1) } label: { Label("Avanti", systemImage: "arrow.right") }
+                    Button { tutor.nextCard() } label: { Label("Avanti", systemImage: "arrow.right") }
                         .buttonStyle(.borderedProminent)
                 }
+            }
+            if !tutor.devices.isEmpty {
+                Text("Ultimo tasto a destra del piano = avanti").font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(16)

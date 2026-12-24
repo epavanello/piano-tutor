@@ -412,7 +412,25 @@ final class Tutor: ObservableObject {
 
     // MARK: input dalla tastiera
 
+    /// Scheda successiva, o si parte se era l'ultima.
+    func nextCard() {
+        guard let i = card else { return }
+        if i + 1 < (song?.cards.count ?? 0) { showCard(i + 1) } else { closeCards(); isPlaying = true }
+    }
+
+    /// Tasto più a destra visto sulla tastiera MIDI (61 tasti finiscono a 96, 88 a 108)
+    private var topKey = UserDefaults.standard.object(forKey: "topKey") as? Int ?? 96
+
+    /// "Avanti" senza toccare lo schermo: l'ultimo tasto del piano scorre schede e lezioni finite.
+    private func shortcut(_ p: Int) -> Bool {
+        guard p >= topKey else { return false }
+        if p > topKey { topKey = p; UserDefaults.standard.set(p, forKey: "topKey") }
+        if finished && isLesson { loadNext() } else if card != nil { nextCard() } else { return false }
+        return true
+    }
+
     func noteOn(_ p: UInt8, fromScreen: Bool = false) {
+        if !fromScreen && shortcut(Int(p)) { return }
         pressed.insert(p)
         if soundOn || fromScreen { sound.play(p) }
         if card != nil { return }            // stai leggendo la spiegazione: suoni libero, non parte nulla
