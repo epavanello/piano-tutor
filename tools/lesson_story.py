@@ -12,7 +12,7 @@ def story(n):
             fn(L)
             if n in PILLS:                          # pillola di teoria, sempre come ultima scheda
                 title, text, play = PILLS[n]
-                L.card('Pillola · ' + title, text, play=play(L) if play else ())
+                L.card('Pillola · ' + title, text, play=play(L) if play else (), raw=n == '01')
         STORY[n] = run
         return fn
     return deco
@@ -78,7 +78,7 @@ PILLS = {
     '29': ('Comping', 'Accompagnare scegliendo come suonare gli accordi si chiama comping. È quello che fa un pianista in una band.', None),
     '30': ('Domanda e risposta', 'Si chiama “call and response”: viene dai canti di lavoro e dal gospel, ed è alla base del blues e del jazz.', None),
     '31': ('Perché suoni', 'Steve chiude il video così: le tecniche si insegnano, il motivo per cui suoni no. Quello è già tuo.', None),
-    '32': ('C è la famiglia di partenza', 'In C non ci sono neri: per questo i libri iniziano da qui. '
+    '32': ('{C} è la famiglia di partenza', 'In C non ci sono neri: per questo i libri iniziano da qui. '
            'Ma la forma (intero, intero, mezzo…) è identica a quella di G.', None),
     '33': ('Il circolo delle quinte', 'C (nessun ♯), G (1 ♯), D (2 ♯), A (3 ♯)…: ogni volta che sali di 5 note '
            'aggiungi un diesis. Si chiama circolo delle quinte.', None),
@@ -100,24 +100,25 @@ def arp(L, d):
 def _(L):
     white = [60, 62, 64, 65, 67, 69, 71]
     L.card('La musica ha un alfabeto',
-           'L’italiano usa 21 lettere, la musica solo 7: C D E F G A B (Do Re Mi Fa Sol La Si). '
-           'Dopo la B si ricomincia da C, un po’ più in alto. Tutta la musica che conosci è fatta con queste 7.',
+           'L’italiano usa 21 lettere, la musica solo 7: C D E F G A B. '
+           'Dopo il B si ricomincia dal C, un po’ più in alto. Tutta la musica che conosci è fatta con queste 7.',
            play=white + [72], keys=white)
     L.card('Come leggere i tasti',
-           'Ogni tasto ha due nomi che non cambiano mai: la lettera, usata in tutto il mondo, e sotto il nome italiano. '
-           'G e Sol sono la stessa nota. Il numero blu invece è il posto della nota nella scala che stai studiando: '
-           'nella scala di Sol, Sol è 1, La è 2, Si è 3. In un’altra scala i numeri si spostano.',
+           'Su ogni tasto c’è il nome della nota. Puoi vederlo in italiano (Do Re Mi Fa Sol La Si) o in lettere '
+           '(C D E F G A B): sono le stesse note nello stesso ordine, e lo cambi dalle impostazioni. '
+           'Il numero blu è il posto della nota nella scala che stai studiando: '
+           'nella scala di {G}, {G} è 1, {A} è 2, {B} è 3. In un’altra scala i numeri si spostano.',
            play=[67, 69, 71], keys=[67, 69, 71], raw=True)
     L.card('Come trovarle senza leggere',
-           'Guarda i tasti neri: sono a gruppi di 2 e di 3. La C è il bianco subito a sinistra dei 2 neri, '
-           'la F subito a sinistra dei 3 neri. Da lì conti le altre lettere verso destra.',
+           'Guarda i tasti neri: sono a gruppi di 2 e di 3. Il C è il bianco subito a sinistra dei 2 neri, '
+           'il F subito a sinistra dei 3 neri. Da lì conti le altre note verso destra.',
            play=[60, 65, 72, 77], keys=[48, 53, 60, 65, 72, 77, 84])
-    L.card('Stessa lettera, tante altezze',
-           'Ogni lettera si ripete in ogni gruppo di 7 tasti bianchi (un’ottava). Tutte le G “suonano uguali”, '
-           'solo più gravi o più acute: per questo qui va bene qualsiasi G.',
+    L.card('Stessa nota, tante altezze',
+           'Ogni nota si ripete in ogni gruppo di 7 tasti bianchi (un’ottava). Tutti i G “suonano uguali”, '
+           'solo più gravi o più acuti: per questo qui va bene qualsiasi G.',
            play=[55, 67, 79], keys=[55, 67, 79])
-    L.recap('Lettera e nome italiano non cambiano mai, il numero dipende dalla scala',
-            '7 lettere che si ripetono in ogni ottava',
+    L.recap('Il nome della nota non cambia mai, il numero dipende dalla scala',
+            '7 note che si ripetono in ogni ottava',
             'C = a sinistra dei 2 neri, F = a sinistra dei 3 neri')
 
 
@@ -125,8 +126,8 @@ def _(L):
 def _(L):
     sc = L.scale_up(67)
     L.card('Una famiglia di 7 note',
-           'Una tonalità è una famiglia di 7 lettere che stanno bene insieme. Cominciamo dalla famiglia di G: '
-           'parte da G e sale fino alla G successiva. Le note che non fanno parte della famiglia suonano “stonate”.',
+           'Una tonalità è una famiglia di 7 note che stanno bene insieme. Cominciamo dalla famiglia di G: '
+           'parte da G e sale fino al G successivo. Le note che non fanno parte della famiglia suonano “stonate”.',
            play=sc, keys=sc)
     L.card('Perché proprio queste',
            'Ogni scala maggiore ha la stessa forma di passi: intero, intero, mezzo, intero, intero, intero, mezzo '
@@ -134,7 +135,7 @@ def _(L):
            play=sc, keys=[66, 78])
     L.card('Il 1 è casa',
            'La prima nota (G) è casa: le melodie della famiglia vogliono tornarci. Ascolta: la prima volta la scala '
-           'si ferma su F♯ e resta sospesa, la seconda arriva a G e si “siede”.',
+           'si ferma su F♯ e resta sospesa, la seconda arriva al G e si “siede”.',
            play=sc[:7] + [sc[6], sc[7]], keys=[67, 79])
     L.recap('La scala di G: G A B C D E F♯ G', 'Il 1 (G) è casa: lì la musica si riposa')
 
@@ -142,19 +143,19 @@ def _(L):
 @story('03')
 def _(L):
     sc = L.scale_up(67)
-    L.card('Numeri al posto delle lettere',
+    L.card('Numeri al posto dei nomi',
            'I musicisti chiamano le note col loro posto nella famiglia: 1 è casa, 2 la seconda… fino a 7. '
            'Sulla tastiera sono i numeri blu.',
            play=sc[:7], keys=sc[:7])
     L.card('Perché è comodo',
-           'Se cambi famiglia le lettere cambiano, i numeri no. Questa melodia 1–3–5–1 in G è G–B–D–G; '
+           'Se cambi famiglia le note cambiano, i numeri no. Questa melodia 1–3–5–1 in G è G–B–D–G; '
            'in C sarebbe C–E–G–C. Impari una volta, suoni in tutte le tonalità.',
            play=[67, 71, 74, 79, 60, 64, 67, 72], keys=[67, 71, 74, 79])
     L.card('Ogni numero ha un carattere',
            '1 è riposo, 5 è attesa (vuole tornare a casa), 4 è “partire per un viaggio”, 7 spinge forte verso l’1. '
            'Ascolta 1 – 5 … e poi casa.',
            play=[67, 74, 74, 67], keys=[67, 74])
-    L.recap('1–7: il posto della nota nella famiglia', 'Le lettere cambiano con la tonalità, i numeri no')
+    L.recap('1–7: il posto della nota nella famiglia', 'Le note cambiano con la tonalità, i numeri no')
 
 
 @story('04')
@@ -190,11 +191,12 @@ def _(L):
            'Da C viene C–E–G, da D viene D–F♯–A. Sempre la stessa forma della mano.',
            play=[L.v(4), L.v(5), L.v(1)], keys=L.v(4))
     L.card('Come si leggono gli accordi',
-           'Un accordo prende il nome dalla nota da cui parte. Lettera da sola: maggiore, quindi G è Sol maggiore. '
-           'Lettera con la m minuscola: minore, quindi Am è La minore. Coi numeri è uguale: 2m è l’accordo minore '
-           'che parte dalla nota 2. Nella scala di Sol la nota 2 è La: per questo Am e 2m sono lo stesso accordo.',
+           'Un accordo prende il nome dalla nota da cui parte. Il nome da solo vuol dire maggiore: {G!}. '
+           'Con la m minuscola vuol dire minore: {Am!}. Il numero dice da quale nota della scala parte: '
+           '2m è l’accordo minore che parte dalla nota 2. Nella scala di {G} la nota 2 è {A}: '
+           'per questo {Am!} e 2m sono lo stesso accordo.',
            play=[L.v(1), L.v(2)], keys=L.v(2), raw=True)
-    L.recap('Lettera sola = accordo maggiore, con la m = minore; il numero dice da quale nota della scala parte',
+    L.recap('Nome da solo = accordo maggiore, con la m = minore; il numero dice da quale nota della scala parte',
             'Parola = accordo di 3 note: 1 – 3 – 5', 'Ricetta: salta una, prendi una')
 
 
@@ -229,7 +231,7 @@ def _(L):
            'Qui ogni ottava e ogni ordine valgono.',
            play=[[55, 59, 62], [59, 62, 67], [62, 67, 71]], keys=[55, 59, 62, 67, 71])
     L.card('Trucco per trovarle',
-           'Trova la nota del nome (la A per Am), poi aggiungi sopra le due “salta una”. '
+           'Trova la nota del nome (A per Am), poi aggiungi sopra le due “salta una”. '
            'Se ti perdi, premi Ascolta e confronta.')
     L.recap('6 parole: G Am Bm C D Em = 1 2m 3m 4 5 6m', 'Qualsiasi rivolto e ottava è la stessa parola')
 
@@ -368,7 +370,7 @@ def _(L):
            '1 è casa, 5 si allontana, 2m è un respiro malinconico, 4 prepara il ritorno… e la frase ricomincia da casa.',
            play=ph + [L.v(1)])
     L.card('Perché i numeri',
-           'In un’altra tonalità questa frase ha lettere diverse ma gli stessi numeri: la impari una volta, '
+           'In un’altra tonalità questa frase ha note diverse ma gli stessi numeri: la impari una volta, '
            'la suoni ovunque.')
     L.recap('Frase = parole in fila (progressione)', '1 – 5 – 2m – 4 = G D Am C')
 
@@ -528,7 +530,7 @@ def _(L):
 @story('32')
 def _(L):
     sc = L.scale_up(60)
-    L.card('Una nuova famiglia: C',
+    L.card('Una nuova famiglia: {C}',
            'La famiglia di C ha solo tasti bianchi: C D E F G A B. Le parole sono C, Dm, Em, F, G, Am: '
            'gli stessi numeri di prima (1, 2m, 3m, 4, 5, 6m).',
            play=sc + [L.v(d) for d in range(1, 7)], keys=sc)
@@ -538,9 +540,9 @@ def _(L):
 @story('33')
 def _(L):
     sc = L.scale_up(62)
-    L.card('La famiglia di D',
+    L.card('La famiglia di {D}',
            'Due tasti neri: F♯ e C♯. Il Pattern 2 (1 – 5 – 6m – 4) diventa D – A – Bm – G: '
-           'stessi numeri, altre lettere.',
+           'stessi numeri, altre note.',
            play=sc + [L.v(d) for d in (1, 5, 6, 4)], keys=sc)
     L.recap('In D: 1 – 5 – 6m – 4 = D A Bm G')
 
@@ -548,7 +550,7 @@ def _(L):
 @story('34')
 def _(L):
     sc = L.scale_up(65)
-    L.card('La famiglia di F',
+    L.card('La famiglia di {F}',
            'Un tasto nero: B♭ (♭ si legge “bemolle” = mezzo passo più in basso). '
            '1 – 4 – 5 – 1 diventa F – B♭ – C – F.',
            play=sc + [L.v(d) for d in (1, 4, 5, 1)], keys=sc)

@@ -23,27 +23,19 @@ MAJOR = [0, 2, 4, 5, 7, 9, 11]
 ZONES = {'bassa': (48, 59), 'media': (60, 71), 'alta': (72, 88)}
 CLICK, CLICK1 = 76, 77          # legnetti (General MIDI, canale 10)
 
-IT = dict(C='Do', D='Re', E='Mi', F='Fa', G='Sol', A='La', B='Si')
 NOTE = r'[A-G][♯♭]?[m°]?(?![\w’♯♭°])'
-NOTES = re.compile(rf'(?<![\w’])(?<!3 )({NOTE}(?:(?:\s*[–→,-]\s*|\s){NOTE})*)')
+NOTES = re.compile(rf'(?<![\w’{{])(?<!3 )({NOTE})')
 
 
-def ita(text):
-    """Aggiunge i nomi italiani la prima volta che compare una nota: "G–B–D" → "G–B–D (Sol–Si–Re)"."""
-    seen = set()
-    def one(m):
-        q = {'m': ' minore', '°': ' diminuito'}
-        return re.sub(r'([A-G])([♯♭]?)([m°]?)', lambda n: IT[n[1]] + n[2] + q.get(n[3], ''), m)
+def mark(text):
+    """Segna i nomi di nota e accordo ({G}, {F♯}, {Am}): l'app li scrive in italiano o in lettere.
+    {Am!} = forma breve ("La m" invece di "La minore")."""
     def rep(m):
         s, before, after = m[1], text[:m.start()], text[m.end():]
         # "E ora…", "A te…": parole italiane, non note
         if s in 'AE' and re.search(r'(^|[.!?…:] )$', before) and re.match(r' [a-zà-ù]', after): return s
-        if re.search(r'(Prima|Seconda|Terza) $', before) or after.startswith(' (Do'): return s
-        new = s not in seen
-        seen.update([s, *re.findall(NOTE, s)])
-        if not new: return s
-        inside = before.count('(') > before.count(')') or after.startswith(' (')   # niente parentesi doppie
-        return f'{s} / {one(s)}' if inside else f'{s} ({one(s)})'
+        if re.search(r'(Prima|Seconda|Terza) $', before): return s
+        return '{' + s + '}'
     return NOTES.sub(rep, text)
 
 
@@ -52,7 +44,7 @@ class Lesson:
         self.fname, self.key, self.bpm = fname, key, bpm
         self.tonic = KEYS[key]
         self.scale = [(self.tonic + i) % 12 for i in MAJOR]
-        self.info = dict(key=key, goal=ita(goal), **info)
+        self.info = dict(key=key, goal=mark(goal), **info)
         self.t = 1.0                     # battiti (1 di attacco)
         self.lesson, self.band, self.cues = [], [], []
         self.last = None                 # ultimo voicing (per "near")
@@ -104,9 +96,9 @@ class Lesson:
 
     # --- scrittura ---
     def cue(self, mode, label='', num='', say='', **opts):
-        if 'reveal' in opts: opts['reveal'] = ita(opts['reveal'])
+        if 'reveal' in opts: opts['reveal'] = mark(opts['reveal'])
         o = ';'.join(f'{k}={v}' for k, v in opts.items())
-        self.cues.append((self.t, f'@{mode}|{label}|{num}|{ita(say)}|{o}'))
+        self.cues.append((self.t, f'@{mode}|{label}|{num}|{mark(say)}|{o}'))
 
     def play(self, ps, dur, at=None, band=False, vel=80, ch=0):
         at = self.t if at is None else at
@@ -120,7 +112,7 @@ class Lesson:
             self.play([CLICK1 if b == 0 else CLICK], 0.2, at=self.t + b, band=True, vel=70, ch=9)
 
     # --- mattoncini ---
-    def pc_step(self, pc, label, num='', say='Trova la lettera', **o):
+    def pc_step(self, pc, label, num='', say='Trova la nota', **o):
         self.cue('pc', label, num, say, **o)
         self.play(self.stack([pc], 60), 1)
         self.t += 1.5
@@ -182,15 +174,15 @@ class Lesson:
     def card(self, title, text, play=(), keys=(), raw=False):
         """Scheda mostrata prima della lezione. play: gruppi suonati uno dopo l'altro
         (una lista = accordo); keys: tasti illuminati mentre la scheda è aperta.
-        raw: testo così com'è, senza aggiungere i nomi italiani."""
+        raw: testo così com'è (le note si segnano a mano con {…})."""
         enc = lambda g: '+'.join(str(p) for p in (g if isinstance(g, (list, tuple)) else [g]))
         o = []
         if play: o.append('play=' + ','.join(enc(g) for g in play))
         if keys: o.append('keys=' + '+'.join(str(p) for p in keys))
-        self.cards.append('@card|%s|%s|%s' % (title, text if raw else ita(text), ';'.join(o)))
+        self.cards.append('@card|%s|%s|%s' % (title, text if raw else mark(text), ';'.join(o)))
 
     def recap(self, *lines):
-        for t in lines: self.recaps.append('@recap|' + ita(t))
+        for t in lines: self.recaps.append('@recap|' + mark(t))
 
     def v(self, d, zone=(55, 72)):
         """Voicing del grado d (per le schede)."""
@@ -238,19 +230,19 @@ from lesson_story import STORY
 
 
 # ───────────── 1 · Lettere ─────────────
-@lesson('1 Lettere - 01 Le 7 lettere', "L'alfabeto della musica ha 7 lettere. Trova quella chiesta, in qualsiasi ottava.", mix='1')
+@lesson('1 Lettere - 01 Le 7 lettere', "L'alfabeto della musica ha 7 lettere. Trova la nota chiesta, in qualsiasi ottava.", mix='1')
 def _(L):
     for pc in random.sample(L.scale, 7) + random.sample(L.scale, 4):
         L.pc_step(pc, L.name(pc))
 
-@lesson('1 Lettere - 02 La scala di G', 'G A B C D E F♯ G: le lettere della tonalità di G, in fila. Sotto ogni tasto vedi il suo numero.')
+@lesson('1 Lettere - 02 La scala di G', 'G A B C D E F♯ G: le note della tonalità di G, in fila. Su ogni tasto vedi il suo numero.')
 def _(L):
     for p in [67, 69, 71, 72, 74, 76, 78, 79] * 2:
         L.exact(p, 'Sali sulla scala')
     for p in [79, 78, 76, 74, 72, 71, 69, 67]:
         L.exact(p, 'E ora scendi')
 
-@lesson('1 Lettere - 03 Lettere = numeri', 'Ogni lettera ha un numero da 1 a 7. I numeri restano uguali in ogni tonalità.', mix='1')
+@lesson('1 Lettere - 03 Lettere = numeri', 'Ogni nota ha un numero da 1 a 7. I numeri restano uguali in ogni tonalità.', mix='1')
 def _(L):
     for pc in random.sample(L.scale, 7) + random.sample(L.scale, 5):
         n = L.scale.index(pc) + 1
@@ -269,7 +261,7 @@ def _(L):
 
 
 # ───────────── 2 · Parole ─────────────
-@lesson('2 Parole - 05 Costruisci una parola', 'Una parola è una triade: prendi una nota, salta una lettera, prendi la successiva, salta, prendi (1 – 3 – 5).', mix='2')
+@lesson('2 Parole - 05 Costruisci una parola', 'Una parola è una triade: prendi una nota, salta la successiva, prendi quella dopo, salta, prendi (1 – 3 – 5).', mix='2')
 def _(L):
     for d in range(1, 7):
         L.broken(d, say='Impila 1 – 3 – 5 partendo da ' + L.name(L.triad(d)[0]))
@@ -445,17 +437,17 @@ def _(L):
 
 
 # ───────────── 9 · Altre tonalità ─────────────
-@lesson('9 Altre tonalità - 32 Parole in C', 'Tonalità di C: tutti tasti bianchi. I numeri non cambiano, cambiano le lettere.', key='C', mix='1')
+@lesson('9 Altre tonalità - 32 Parole in C', 'Tonalità di C: tutti tasti bianchi. I numeri non cambiano, cambiano le note.', key='C', mix='1')
 def _(L):
     for d in random.sample(range(1, 7), 6) + random.sample(range(1, 7), 6):
         L.block(d, 'Suona l’accordo in C')
 
-@lesson('9 Altre tonalità - 33 Frasi in D', 'Tonalità di D (F♯ e C♯): stesse frasi, altre lettere.', key='D', mix='1:0:6')
+@lesson('9 Altre tonalità - 33 Frasi in D', 'Tonalità di D (F♯ e C♯): stesse frasi, altre note.', key='D', mix='1:0:6')
 def _(L):
     for d in random.sample(range(1, 7), 6): L.block(d, 'Le parole in D')
     phrase(L, [1, 5, 6, 4], 'Pattern 2 in D', 2)
 
-@lesson('9 Altre tonalità - 34 Frasi in F', 'Tonalità di F (un B♭): stesse frasi, altre lettere.', key='F', mix='1:0:6')
+@lesson('9 Altre tonalità - 34 Frasi in F', 'Tonalità di F (un B♭): stesse frasi, altre note.', key='F', mix='1:0:6')
 def _(L):
     for d in random.sample(range(1, 7), 6): L.block(d, 'Le parole in F')
     phrase(L, [1, 4, 5, 1], 'Frase in F', 2)

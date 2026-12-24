@@ -45,14 +45,14 @@
 		</div>
 
 		{#if showGoal}
-			<p class="max-w-xl text-sm text-balance text-zinc-300">{T.song?.info.goal}</p>
+			<p class="max-w-xl text-sm text-balance text-zinc-300">{T.text(T.song?.info.goal ?? '')}</p>
 		{/if}
 
 		{#key index}
 			<div in:fly={{ y: 8, duration: 220 }} class="flex flex-col items-start">
 				<div class="flex items-baseline gap-3">
 					<span class="text-5xl leading-none font-semibold tracking-tight text-white sm:text-7xl">
-						{cue.label}
+						{T.label(cue.label)}
 					</span>
 					{#if cue.num}
 						<span class={['text-3xl font-semibold tabular-nums sm:text-4xl', numColor]}>
@@ -64,7 +64,7 @@
 					<p class="mt-1 max-w-xl text-sm text-balance text-zinc-300 sm:text-base">{meaning}</p>
 				{/if}
 				<p class="mt-1.5 max-w-xl text-base font-medium text-balance text-zinc-100 sm:text-xl">
-					{cue.say}
+					{T.text(cue.say)}
 				</p>
 				{#if freedom && T.hints}
 					<p class="mt-1 text-xs font-medium text-amber-300">{freedom}</p>

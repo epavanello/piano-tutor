@@ -17,6 +17,7 @@ export const RED: RGB = [255, 69, 58];
 
 const SHARP_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
 const FLAT_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+const SONG_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
 
 const IT: Record<string, string> = {
 	C: 'Do',
@@ -563,34 +564,62 @@ export class Tutor {
 		return i >= 0 && !this.steps[i].cue!.hint;
 	}
 
-	noteName(pc: number) {
+	/** note names on screen: "it" = Do Re Mi, "en" = C D E. One at a time, everywhere. */
+	notation = $state<'it' | 'en'>(prefs.get('notation', 'it'));
+	setNotation(n: 'it' | 'en') {
+		this.notation = n;
+		prefs.set('notation', n);
+	}
+
+	private letter(pc: number) {
 		return (this.song?.info.key === 'F' ? FLAT_NAMES : SHARP_NAMES)[((pc % 12) + 12) % 12];
 	}
-
-	/** "G (Sol)" */
-	bothNames(pc: number) {
-		const n = this.noteName(pc);
-		return `${n} (${italian(n)})`;
+	noteName(pc: number) {
+		return this.label(this.isLesson ? this.letter(pc) : SONG_NAMES[pc % 12]);
 	}
 
-	/** Italian meaning of a step's symbols: "La minore: La – Do – Mi · 2ª nota della scala di Sol" */
+	/** big label of a step: "Am" → "La m" (anything that isn't a note or chord stays as is) */
+	label(s: string) {
+		const m = /^([A-G][♯♭]?)(m|°)?$/.exec(s);
+		if (!m || this.notation === 'en') return s;
+		return italian(m[1]) + (m[2] === 'm' ? ' m' : (m[2] ?? ''));
+	}
+
+	/** lesson texts mark their notes: {G}, {Am} ("La minore"), {Am!} ("La m") */
+	text(s: string) {
+		return s.replace(/\{([A-G][♯♭]?)([m°]?)(!?)\}/g, (_, n: string, q: string, short: string) => {
+			if (short || !q || this.notation === 'en') return this.label(n + q);
+			return `${italian(n)} ${q === 'm' ? 'minore' : 'diminuito'}`;
+		});
+	}
+
+	/** lesson titles come from file names: "La scala di G" → "La scala di Sol" */
+	titleText(s: string) {
+		return s.replace(
+			/ (di|in|nero) ([A-G][♯♭]?)$/,
+			(_, w: string, n: string) => ` ${w} ${this.label(n)}`
+		);
+	}
+
+	/** Meaning of a step's symbols: "La minore: La – Do – Mi · 2m = parte dalla nota 2 della scala di Sol" */
 	explain(c: Cue): string | null {
 		const m = /^([A-G][♯♭]?)(m|°)?$/.exec(c.label);
 		if (!m || 'reveal' in c.opts) return null; // "reveal" steps: the name is the answer
 		const root = (SHARP_NAMES.includes(m[1]) ? SHARP_NAMES : FLAT_NAMES).indexOf(m[1]);
 		const deg = this.song!.scale.indexOf(root) + 1;
-		const place = deg
-			? ` · ${deg}ª nota della scala di ${italian(this.song!.info.key ?? 'C')}`
-			: '';
-		if (c.mode === 'exact' || c.mode === 'pc') return italian(m[1]) + place;
-		const [quality, steps] =
+		const scale = `della scala di ${this.label(this.song!.info.key ?? 'C')}`;
+		if (c.mode === 'exact' || c.mode === 'pc') return deg ? `Nota ${deg} ${scale}` : null;
+		const [quality, steps]: [string, number[]] =
 			m[2] === 'm'
 				? ['minore', [0, 3, 7]]
 				: m[2] === '°'
 					? ['diminuito', [0, 3, 6]]
 					: ['maggiore', [0, 4, 7]];
-		const notes = (steps as number[]).map((i) => italian(this.noteName(root + i))).join(' – ');
-		return `${italian(m[1])} ${quality}: ${notes}${place && ' · parte dalla' + place.slice(2)}`;
+		const notes = steps.map((i) => this.noteName(root + i)).join(' – ');
+		return (
+			`${this.label(m[1])} ${quality}: ${notes}` +
+			(deg && c.num ? ` · ${c.num} = parte dalla nota ${deg} ${scale}` : '')
+		);
 	}
 
 	private get triads() {
@@ -599,7 +628,7 @@ export class Tutor {
 			const q = [0, 3, 4].includes(d) ? '' : d === 6 ? '°' : 'm';
 			return {
 				pcs: new Set([s[d], s[(d + 2) % 7], s[(d + 4) % 7]]),
-				name: `${this.noteName(s[d])}${q} (${d === 6 ? '7°' : d + 1 + q})`
+				name: `${this.label(this.letter(s[d]) + q)} (${d === 6 ? '7°' : d + 1 + q})`
 			};
 		});
 	}
@@ -626,7 +655,7 @@ export class Tutor {
 		this.seqPos = 0;
 		this.recent = [];
 		this.anchor = null;
-		this.say(c.opts.reveal ? 'Giusto: ' + c.opts.reveal : text, true);
+		this.say(c.opts.reveal ? 'Giusto: ' + this.text(c.opts.reveal) : text, true);
 	}
 
 	/** notes of the chord being built: struck in the last second, or still held */
@@ -648,7 +677,7 @@ export class Tutor {
 				if (this.song!.scale.includes(pc)) {
 					this.flash[p] = true;
 					this.hits++;
-				} else this.wrong(p, `${this.bothNames(pc)} è fuori dalla scala`);
+				} else this.wrong(p, `${this.noteName(pc)} è fuori dalla scala`);
 			} else this.wrong(p, 'Shh: ascolta, poi tocca a te');
 			return;
 		}
@@ -658,25 +687,26 @@ export class Tutor {
 		const now = performance.now();
 		switch (c.mode) {
 			case 'exact':
-				if (!cur.pitches.has(p)) return this.wrong(p, `Non è ${c.label}: riprova`);
+				if (!cur.pitches.has(p)) return this.wrong(p, `Non è ${this.label(c.label)}: riprova`);
 				this.satisfied.add(p);
 				this.flash[p] = true;
 				if ([...cur.pitches].every((q) => this.satisfied.has(q))) this.pass(c, 'Giusto!');
 				return;
 			case 'pc':
-				if (!target.has(pc)) return this.wrong(p, `Quello è ${this.bothNames(pc)}`);
+				if (!target.has(pc)) return this.wrong(p, `Quello è ${this.noteName(pc)}`);
 				this.flash[p] = true;
-				return this.pass(c, 'Giusto: ' + this.bothNames(pc));
+				return this.pass(c, 'Giusto: ' + this.noteName(pc));
 			case 'seq':
 				if (this.seqPos >= cur.order.length) return;
 				if (pc !== cur.order[this.seqPos] % 12) {
 					// keep the place: the song is waiting on this note, so it's the one to play next
-					return this.wrong(p, `Riprova: ora ${this.bothNames(cur.order[this.seqPos] % 12)}`);
+					return this.wrong(p, `Riprova: ora ${this.noteName(cur.order[this.seqPos] % 12)}`);
 				}
 				this.flash[p] = true;
 				this.anchor = p;
 				this.seqPos++;
-				if (this.seqPos >= cur.order.length) this.pass(c, `Bene, ${c.label} una nota alla volta!`);
+				if (this.seqPos >= cur.order.length)
+					this.pass(c, `Bene, ${this.label(c.label)} una nota alla volta!`);
 				return;
 			case 'word': {
 				this.strike(p, now);
@@ -697,7 +727,7 @@ export class Tutor {
 				// "chord": same letters in any octave and inversion (+ zone, bass, unique, near)
 				if (!target.has(pc)) {
 					this.recent = this.recent.filter((r) => this.pressed.has(r.pitch));
-					return this.wrong(p, `${this.bothNames(pc)} non è nella parola ${c.label}`);
+					return this.wrong(p, `${this.noteName(pc)} non è nella parola ${this.label(c.label)}`);
 				}
 				this.flash[p] = true;
 				this.strike(p, now);
@@ -710,7 +740,7 @@ export class Tutor {
 				if (c.zone && !v.every((x) => x >= c.zone![0] && x <= c.zone![1]))
 					return this.say('Accordo giusto, ma suonalo nella zona arancione', false);
 				if ('bass' in c.opts && v[0] % 12 !== +c.opts.bass)
-					return this.say(`Giusto, ma con ${this.bothNames(+c.opts.bass)} in basso`, false);
+					return this.say(`Giusto, ma con ${this.noteName(+c.opts.bass)} in basso`, false);
 				if ('unique' in c.opts) {
 					const k = v.join(',');
 					if (this.used.has(k)) return this.say('Già fatto così: cambia rivolto o zona', false);
@@ -723,7 +753,7 @@ export class Tutor {
 				)
 					return this.say('Giusto, ma muovi meno le dita (max 3 semitoni)', false);
 				this.lastV = v;
-				this.pass(c, `Giusto! Con ${this.bothNames(v[0] % 12)} in basso`);
+				this.pass(c, `Giusto! Con ${this.noteName(v[0] % 12)} in basso`);
 			}
 		}
 	}
@@ -790,7 +820,7 @@ export class Tutor {
 		if (!this.voice || typeof speechSynthesis === 'undefined')
 			return asked ? this.playCard(i) : undefined;
 		const u = new SpeechSynthesisUtterance(
-			`${c.title}. ${c.text}`.replaceAll('♯', ' diesis').replaceAll('♭', ' bemolle')
+			this.text(`${c.title}. ${c.text}`).replaceAll('♯', ' diesis').replaceAll('♭', ' bemolle')
 		);
 		u.lang = 'it-IT';
 		u.rate = 1.02;

@@ -31,7 +31,7 @@
 		<div
 			class="flex w-full max-w-xl items-center gap-3 rounded-2xl border border-white/10 bg-zinc-900/95 py-2 pr-2 pl-4 shadow-2xl"
 		>
-			<p class="min-w-0 flex-1 truncate text-sm font-medium text-white">{card.title}</p>
+			<p class="min-w-0 flex-1 truncate text-sm font-medium text-white">{T.text(card.title)}</p>
 			<Button variant="secondary" size="sm" onclick={() => T.stopDemo()}><Text /> Testo</Button>
 		</div>
 	</div>
@@ -56,9 +56,9 @@
 						{/each}
 					</span>
 				</div>
-				<h2 class="text-xl font-semibold text-balance text-white sm:text-2xl">{card.title}</h2>
+				<h2 class="text-xl font-semibold text-balance text-white sm:text-2xl">{T.text(card.title)}</h2>
 				<p class="mt-2 text-[15px] leading-relaxed text-pretty text-zinc-300 sm:text-base">
-					{card.text}
+					{T.text(card.text)}
 				</p>
 				{#if card.keys.length}
 					<p class="mt-2 text-xs text-violet-300">
