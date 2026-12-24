@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Check from '@lucide/svelte/icons/check';
+	import InfinityIcon from '@lucide/svelte/icons/infinity';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import Trophy from '@lucide/svelte/icons/trophy';
 	import X from '@lucide/svelte/icons/x';
@@ -33,7 +34,9 @@
 		</Dialog.Header>
 		{#if T.song?.recap.length}
 			<div class="rounded-xl bg-violet-500/10 p-3 text-left text-sm">
-				<p class="mb-1 text-[11px] font-medium tracking-wide text-violet-300 uppercase">Cosa hai imparato</p>
+				<p class="mb-1 text-[11px] font-medium tracking-wide text-violet-300 uppercase">
+					Cosa hai imparato
+				</p>
 				<ul class="list-disc space-y-0.5 pl-4 text-zinc-200">
 					{#each T.song.recap as r (r)}<li>{r}</li>{/each}
 				</ul>
@@ -49,6 +52,9 @@
 				<X class="size-4" />{T.misses} wrong
 			</span>
 		</div>
+		<Button variant="secondary" size="lg" class="w-full" onclick={() => T.practice()}>
+			<InfinityIcon /> Keep practicing
+		</Button>
 		<Dialog.Footer class="gap-2 sm:justify-center">
 			<Button variant="outline" size="lg" onclick={again}><RotateCcw /> Again</Button>
 			{#if library.hasNext}

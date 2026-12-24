@@ -1,12 +1,14 @@
 <script lang="ts">
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleX from '@lucide/svelte/icons/circle-x';
+	import InfinityIcon from '@lucide/svelte/icons/infinity';
 	import { fly } from 'svelte/transition';
 	import { tutor as T } from '#lib/engine/tutor.svelte.js';
 
 	const step = $derived(T.cueStep);
 	const cue = $derived(step?.cue);
 	const meaning = $derived(cue ? T.explain(cue) : null);
+	const freedom = $derived(cue ? T.freedom(cue) : null);
 	const index = $derived(step ? T.steps.indexOf(step) : 0);
 	const showGoal = $derived(!!T.song?.info.goal && !!T.steps[0] && T.time < T.steps[0].time + 0.5);
 	// blue majors, purple minors, orange the 5
@@ -35,6 +37,11 @@
 					style:width="{((index + 1) / T.steps.length) * 100}%"
 				></span>
 			</span>
+			{#if T.loops}
+				<span class="flex items-center gap-1 text-orange-300 tabular-nums">
+					<InfinityIcon class="size-3.5" /> Giro {T.round}
+				</span>
+			{/if}
 		</div>
 
 		{#if showGoal}
@@ -59,6 +66,9 @@
 				<p class="mt-1.5 max-w-xl text-base font-medium text-balance text-zinc-100 sm:text-xl">
 					{cue.say}
 				</p>
+				{#if freedom && T.hints}
+					<p class="mt-1 text-xs font-medium text-amber-300">{freedom}</p>
+				{/if}
 			</div>
 		{/key}
 

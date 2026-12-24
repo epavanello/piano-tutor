@@ -9,7 +9,7 @@ Stesse lezioni e stessa logica su iOS (`PianoTutor/`) e web/Android (`web/`).
 Ogni lezione è un file MIDI generato da `tools/make_lessons.py` (rigenera `Songs/` e `web/static/songs/`):
 
 - traccia **Lezione**: le note da suonare + un marker per step `@modo|etichetta|numero|frase|k=v;k=v`
-- testo `@lesson|key=G|goal=…|loop=ramp`
+- testo `@lesson|key=G|goal=…|loop=ramp|mix=n:da:a|end=secondi`
 - traccia **Band**: accompagnamento suonato dal dispositivo; canale 10 = metronomo
 
 | Modo | Cosa accetta |
@@ -23,6 +23,12 @@ Ogni lezione è un file MIDI generato da `tools/make_lessons.py` (rigenera `Song
 | `listen` | ascolta: non ferma il brano, suonare è un errore |
 
 Altre opzioni: `nohint` (niente note che scendono né tasti illuminati), `reveal=…` (cosa mostrare quando indovini).
+**Allenamento infinito** (∞): la lezione ricomincia finché vuoi; `mix=n:da:a` mescola a ogni giro i gruppi di `n` step
+(solo tra `da` e `a`), senza `mix` l'ordine resta fisso. 2 giri puliti → +5% di velocità.
+
+**Guida**: ambra piena = posizione suggerita, ambra tenue e corsie fantasma = altre ottave valide. Dopo la prima nota
+la guida si sposta dove stai suonando. Gli esempi delle schede scendono come nell'esercizio (viola).
+
 `loop=ramp`: il brano ricomincia da solo; 2 giri senza errori → +5% di velocità.
 
 A schermo: parola grande + numero colorato (blu maggiori, viola minori, arancio il 5), frase, step, commento,

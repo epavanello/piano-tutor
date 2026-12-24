@@ -2,6 +2,7 @@
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import InfinityIcon from '@lucide/svelte/icons/infinity';
 	import Lightbulb from '@lucide/svelte/icons/lightbulb';
 	import LightbulbOff from '@lucide/svelte/icons/lightbulb-off';
 	import ListMusic from '@lucide/svelte/icons/list-music';
@@ -73,6 +74,14 @@
 			class={T.hints ? 'text-amber-300' : 'text-muted-foreground'}
 			onclick={() => T.toggleHints()}
 		/>
+		{#if T.song?.info.loop !== 'ramp'}
+			<TipButton
+				label={T.endless ? 'Endless on' : 'Endless practice'}
+				icon={InfinityIcon}
+				class={['hidden sm:inline-flex', T.endless ? 'text-orange-300' : 'text-muted-foreground']}
+				onclick={() => T.setEndless(!T.endless)}
+			/>
+		{/if}
 	{:else}
 		<PartSelect class="hidden md:flex" />
 	{/if}

@@ -3,6 +3,7 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import CircleOff from '@lucide/svelte/icons/circle-off';
 	import Flame from '@lucide/svelte/icons/flame';
+	import InfinityIcon from '@lucide/svelte/icons/infinity';
 	import Ruler from '@lucide/svelte/icons/ruler';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Volume2 from '@lucide/svelte/icons/volume-2';
@@ -58,6 +59,14 @@
 	</section>
 
 	<Separator />
+
+	{#if T.isLesson && T.song?.info.loop !== 'ramp'}
+		<label class="flex items-center gap-3 text-sm">
+			<InfinityIcon class="size-4 text-muted-foreground" />
+			<span class="flex-1">Endless practice</span>
+			<Switch bind:checked={() => T.endless, (v) => T.setEndless(v)} />
+		</label>
+	{/if}
 
 	<label class="flex items-center gap-3 text-sm">
 		<Volume2 class="size-4 text-muted-foreground" />

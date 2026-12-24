@@ -5,6 +5,7 @@
 	import Play from '@lucide/svelte/icons/play';
 	import Mic from '@lucide/svelte/icons/mic';
 	import MicOff from '@lucide/svelte/icons/mic-off';
+	import Text from '@lucide/svelte/icons/text';
 	import Volume2 from '@lucide/svelte/icons/volume-2';
 	import { fly } from 'svelte/transition';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -26,7 +27,19 @@
 	}
 </script>
 
-{#if card && i !== null}
+{#if card && T.demo}
+	<!-- the example is falling: make room for it -->
+	<div
+		class="absolute inset-x-0 top-0 z-10 flex justify-center p-3 pl-[max(0.75rem,env(safe-area-inset-left))]"
+	>
+		<div
+			class="flex w-full max-w-xl items-center gap-3 rounded-2xl border border-white/10 bg-zinc-900/95 py-2 pr-2 pl-4 shadow-2xl"
+		>
+			<p class="min-w-0 flex-1 truncate text-sm font-medium text-white">{card.title}</p>
+			<Button variant="secondary" size="sm" onclick={() => T.stopDemo()}><Text /> Testo</Button>
+		</div>
+	</div>
+{:else if card && i !== null}
 	<div
 		class="absolute inset-x-0 top-0 z-10 flex justify-center p-3 pl-[max(0.75rem,env(safe-area-inset-left))] sm:p-6"
 	>
@@ -35,23 +48,31 @@
 				in:fly={{ y: 10, duration: 220 }}
 				class="w-full max-w-xl rounded-2xl border border-white/10 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur-xl sm:p-6"
 			>
-				<div class="mb-2 flex items-center gap-2 text-[11px] font-medium tracking-wide text-violet-300 uppercase">
+				<div
+					class="mb-2 flex items-center gap-2 text-[11px] font-medium tracking-wide text-violet-300 uppercase"
+				>
 					<BookOpen class="size-3.5" />
 					<span>Spiegazione {i + 1}/{cards.length}</span>
 					<span class="ml-auto flex gap-1">
 						{#each cards as _, k (k)}
-							<span class={['h-1.5 w-4 rounded-full', k <= i ? 'bg-violet-400' : 'bg-white/10']}></span>
+							<span class={['h-1.5 w-4 rounded-full', k <= i ? 'bg-violet-400' : 'bg-white/10']}
+							></span>
 						{/each}
 					</span>
 				</div>
 				<h2 class="text-xl font-semibold text-balance text-white sm:text-2xl">{card.title}</h2>
-				<p class="mt-2 text-[15px] leading-relaxed text-pretty text-zinc-300 sm:text-base">{card.text}</p>
+				<p class="mt-2 text-[15px] leading-relaxed text-pretty text-zinc-300 sm:text-base">
+					{card.text}
+				</p>
 				{#if card.keys.length}
-					<p class="mt-2 text-xs text-violet-300">I tasti viola sulla tastiera sono quelli di cui si parla: prova a suonarli.</p>
+					<p class="mt-2 text-xs text-violet-300">
+						I tasti viola sulla tastiera sono quelli di cui si parla: prova a suonarli.
+					</p>
 				{/if}
 				<div class="mt-4 flex flex-wrap items-center gap-2">
-					<Button variant="secondary" onclick={() => T.explainCard()}>
-						<Volume2 /> {T.speaking ? 'Sto spiegando…' : card.play.length ? 'Ascolta' : 'Rileggi'}
+					<Button variant="secondary" onclick={() => T.explainCard(i, true)}>
+						<Volume2 />
+						{T.speaking ? 'Sto spiegando…' : card.play.length ? 'Ascolta' : 'Rileggi'}
 					</Button>
 					<Button
 						variant="ghost"
@@ -64,7 +85,9 @@
 					</Button>
 					<span class="flex-1"></span>
 					{#if i > 0}
-						<Button variant="ghost" size="icon" aria-label="Indietro" onclick={() => go(-1)}><ArrowLeft /></Button>
+						<Button variant="ghost" size="icon" aria-label="Indietro" onclick={() => go(-1)}>
+							<ArrowLeft />
+						</Button>
 					{/if}
 					{#if last}
 						<Button onclick={start}><Play class="fill-current" /> Inizia</Button>

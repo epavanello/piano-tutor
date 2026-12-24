@@ -102,6 +102,7 @@
 			if (q.pitch != null) T.noteOn(q.pitch, true);
 		} else {
 			T.scrollVelocity = 0;
+			T.stopPan();
 			if (rollPtrs().length >= 2) beginPinch();
 			else beginPan(q);
 		}

@@ -1,12 +1,15 @@
 // Wait-mode engine + guided lessons. Lesson checks mirror PianoTutor/Tutor.swift: keep them aligned.
 import { parseMidi, type Cue, type Note, type Song } from './midi';
 import { sound } from './sound';
-import { clampVisible, TOTAL, wi } from './keyboard';
+import { clampVisible, HI, LO, TOTAL, wi } from './keyboard';
 import { prefs } from '#lib/prefs.js';
 
 export type Hand = 'melody' | 'right' | 'left' | 'both' | 'none';
 export type FxStyle = 'sparkle' | 'aura' | 'off';
 export type RGB = [number, number, number];
+
+/** seconds between seeing the first note of an example and hearing it */
+export const DEMO_LEAD = 2;
 
 export const RIGHT: RGB = [89, 217, 115];
 export const LEFT: RGB = [89, 153, 255];
@@ -15,7 +18,15 @@ export const RED: RGB = [255, 69, 58];
 const SHARP_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
 const FLAT_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
 
-const IT: Record<string, string> = { C: 'Do', D: 'Re', E: 'Mi', F: 'Fa', G: 'Sol', A: 'La', B: 'Si' };
+const IT: Record<string, string> = {
+	C: 'Do',
+	D: 'Re',
+	E: 'Mi',
+	F: 'Fa',
+	G: 'Sol',
+	A: 'La',
+	B: 'Si'
+};
 /** "F♯" → "Fa♯" */
 export const italian = (n: string) => IT[n[0]] + n.slice(1);
 
@@ -67,6 +78,11 @@ export class Tutor {
 	keyPx = $state<number>(prefs.get('keyPx', /Android/i.test(navigator.userAgent) ? 148 : 89));
 	fx = $state<FxStyle>(prefs.get('fx', 'sparkle'));
 	showDone = $state(false);
+	/** lessons: keep looping, new order every round */
+	endless = $state(false);
+	round = $state(1);
+	/** the lesson as written in the file (each round is shuffled from it) */
+	private base: Song | null = null;
 	/** lessons: explanation card open before playing (null = none) */
 	card = $state<number | null>(null);
 
@@ -90,6 +106,8 @@ export class Tutor {
 	scrollVelocity = 0;
 	scrubbing = false;
 	private seqPos = 0;
+	/** last right note of the step: the guide moves next to it */
+	private anchor: number | null = null;
 	private recent: { pitch: number; at: number }[] = [];
 	private used = new Set<string>();
 	private lastV: number[] = [];
@@ -117,14 +135,17 @@ export class Tutor {
 	}
 
 	load(buf: ArrayBuffer, title: string, file: string | null = null) {
-		this.song = parseMidi(buf);
+		this.stopDemo();
+		this.song = this.base = parseMidi(buf);
+		this.endless = false;
+		this.round = 1;
+		this.viewBefore = null;
 		this.title = title;
 		this.file = file;
 		prefs.set('last', title);
 		this.cleanRuns = 0;
 		this.message = null;
 		this.showDone = false;
-		this.stopDemo();
 		this.card = this.song.cards.length ? 0 : null;
 		if (this.card === 0) setTimeout(() => this.explainCard(0), 350);
 		// lessons: you play the "Lezione" track
@@ -218,6 +239,7 @@ export class Tutor {
 		this.finished = false;
 		this.seqPos = 0;
 		this.recent = [];
+		this.anchor = null;
 		this.endHandled = false;
 		if (this.autoActive.length) this.stopAuto();
 		this.autoIndex = this.song
@@ -263,6 +285,10 @@ export class Tutor {
 	}
 
 	tick(dt: number) {
+		if (this.panTo !== null) {
+			this.view.offset += (this.panTo - this.view.offset) * Math.min(1, dt * 10);
+			if (Math.abs(this.panTo - this.view.offset) < 0.02) this.panTo = null;
+		}
 		const song = this.song;
 		if (!song) return;
 		if (Math.abs(this.scrollVelocity) > 0.05) {
@@ -304,23 +330,92 @@ export class Tutor {
 		prefs.set('done', this.done);
 	}
 
+	get loops() {
+		return this.endless || this.song?.info.loop === 'ramp';
+	}
+
+	setEndless(on: boolean) {
+		this.endless = on;
+		this.round = 1;
+		this.cleanRuns = 0;
+	}
+
+	/** from the "lesson complete" dialog: on to a fresh round */
+	practice() {
+		this.showDone = false;
+		this.setEndless(true);
+		this.shuffle();
+		this.restart();
+		this.setPlaying(true);
+	}
+
+	/**
+	 * Reorders the steps for the next round. "mix=n:from:to" (tools/make_lessons.py): groups of n steps
+	 * change place, the ones outside from…to stay put. No "mix" = the order is the lesson.
+	 */
+	private shuffle() {
+		const b = this.base;
+		if (!b?.info.mix) return;
+		const cs = b.cues;
+		const [n, from = 0, to = cs.length] = b.info.mix.split(':').map(Number);
+		const groups: number[][] = [];
+		for (let i = from; i < to; i += n)
+			groups.push(Array.from({ length: Math.min(n, to - i) }, (_, k) => i + k));
+		const key = (g: Cue[]) => g.map((c) => c.label + c.say).join();
+		const before = from === 0 ? key(this.song!.cues.slice(-n)) : '';
+		// the same step twice in a row looks like a stuck song: a few attempts to avoid it
+		for (let tries = 0; tries < 20; tries++) {
+			for (let i = groups.length - 1; i > 0; i--) {
+				const j = Math.floor(Math.random() * (i + 1));
+				[groups[i], groups[j]] = [groups[j], groups[i]];
+			}
+			const ks = [before, ...groups.map((g) => key(g.map((i) => cs[i])))];
+			if (ks.every((k, i) => !i || k !== ks[i - 1])) break;
+		}
+		const all = cs.map((_, i) => i);
+		const order = [...all.slice(0, from), ...groups.flat(), ...all.slice(to)];
+		const cues: Cue[] = [];
+		const notes: Note[] = [];
+		let t = cs[0].time;
+		for (const i of order) {
+			const start = cs[i].time;
+			const end = cs[i + 1]?.time ?? +b.info.end;
+			cues.push({ ...cs[i], time: t });
+			for (const x of b.notes)
+				if (x.start >= start - 0.01 && x.start < end - 0.01)
+					notes.push({ ...x, start: x.start - start + t, end: x.end - start + t });
+			t += end - start;
+		}
+		notes.sort((x, y) => x.start - y.start || x.pitch - y.pitch);
+		this.song = {
+			...b,
+			cues,
+			notes,
+			duration: Math.max(...notes.map((x) => x.end), cues[cues.length - 1].time + 2)
+		};
+		this.rebuild();
+	}
+
 	private songEnded() {
-		if (this.song!.info.loop === 'ramp') {
+		if (this.loops) {
 			// slow to go fast: 2 clean loops → +5% speed, a mistake → stay there
-			this.cleanRuns = this.misses === 0 ? this.cleanRuns + 1 : 0;
+			if (this.endless) this.markDone();
+			this.cleanRuns = this.misses === 0 && this.hits > 0 ? this.cleanRuns + 1 : 0;
 			const pct = () => Math.round(this.speed * 100);
 			if (this.cleanRuns >= 2) {
 				this.cleanRuns = 0;
-				this.markDone(); // this lesson loops forever: the goal is 2 clean loops
+				if (!this.endless) this.markDone(); // this lesson loops forever: the goal is 2 clean loops
 				this.setSpeed(Math.min(this.speed + 0.05, 1.2));
 				this.say(`2 giri puliti: velocità ${pct()}%`, true);
 			} else
 				this.say(
 					this.misses === 0
-						? 'Giro pulito! Ancora uno'
+						? 'Giro pulito! Ancora uno e si accelera'
 						: `${this.misses} errori: si resta a ${pct()}%`,
 					this.misses === 0
 				);
+			this.round++;
+			if (this.endless) this.shuffle();
 			this.restart();
 			this.setPlaying(true);
 		} else {
@@ -333,7 +428,8 @@ export class Tutor {
 
 	/** where the song stops for this step: for "seq" at the next note to play, not at the first one */
 	waitAt(s: Step): number {
-		if (s.cue?.mode === 'seq' && s.times?.length) return s.times[Math.min(this.seqPos, s.times.length - 1)];
+		if (s.cue?.mode === 'seq' && s.times?.length)
+			return s.times[Math.min(this.seqPos, s.times.length - 1)];
 		return s.time;
 	}
 
@@ -346,16 +442,110 @@ export class Tutor {
 		const s = this.steps[this.stepIndex];
 		if (!s) return new Set();
 		if (s.cue) {
-			if (!this.hints || !s.cue.hint || !s.cue.blocks || this.waitAt(s) - this.time > this.lessonTol)
+			if (
+				!this.hints ||
+				!s.cue.hint ||
+				!s.cue.blocks ||
+				this.waitAt(s) - this.time > this.lessonTol
+			)
 				return new Set();
 			if (s.cue.mode === 'seq')
-				return new Set(this.seqPos < s.order.length ? [s.order[this.seqPos]] : []);
+				return new Set(this.seqPos < s.order.length ? [this.placement[this.seqPos]] : []);
+			if (s.cue.mode === 'chord') return new Set(this.placement);
 			if (s.cue.mode === 'word') return new Set();
 		} else if (s.time - this.time > this.early) return new Set();
 		return new Set([...s.pitches].filter((p) => !this.satisfied.has(p)));
 	}
 
 	// ---------------------------------------------------------- lessons
+	/** zone, bass and "move little" rules of a chord step */
+	private fits(c: Cue, v: number[]) {
+		return (
+			(!c.zone || v.every((x) => x >= c.zone![0] && x <= c.zone![1])) &&
+			(!('bass' in c.opts) || v[0] % 12 === +c.opts.bass) &&
+			(!('near' in c.opts) || v.every((x) => this.isNear(x)))
+		);
+	}
+	private isNear(x: number) {
+		return !this.lastV.length || Math.min(...this.lastV.map((y) => Math.abs(x - y))) <= 3;
+	}
+
+	/** Where the guide shows the current step (parallel to its `order`): the suggested place, or where you are playing it. */
+	get placement(): number[] {
+		const s = this.steps[this.stepIndex];
+		if (!s?.cue) return [];
+		if (s.cue.mode === 'seq') {
+			const shift =
+				this.anchor !== null && this.seqPos > 0 ? this.anchor - s.order[this.seqPos - 1] : 0;
+			return s.order.map((p) => p + shift);
+		}
+		if (s.cue.mode !== 'chord' || (this.anchor === null && this.fits(s.cue, s.order)))
+			return s.order;
+		// every close voicing of the chord that respects the step's rules
+		const pcs = new Set(s.order.map((p) => p % 12));
+		const all: number[][] = [];
+		for (let lo = LO; lo <= HI; lo++) {
+			const v: number[] = [];
+			for (let p = lo; p < lo + 12 && p <= HI; p++) if (pcs.has(p % 12)) v.push(p);
+			if (v[0] === lo && v.length === pcs.size && this.fits(s.cue, v)) all.push(v);
+		}
+		const cost = (v: number[]) => v.reduce((a, x, i) => a + Math.abs(x - s.order[i]), 0);
+		const played = this.recent.map((r) => r.pitch);
+		for (const must of [played, this.anchor !== null ? [this.anchor] : [], []]) {
+			const ok = all.filter((v) => must.every((p) => v.includes(p)));
+			if (ok.length) return ok.reduce((a, v) => (cost(v) < cost(a) ? v : a));
+		}
+		return s.order;
+	}
+
+	/** Other keys where a note of the current step is just as right (none once you've chosen a place). */
+	private alternatives(c: Cue, pitch: number): number[] {
+		if (this.anchor !== null || !['pc', 'seq', 'chord'].includes(c.mode)) return [];
+		if ('bass' in c.opts && pitch % 12 !== +c.opts.bass) return []; // start from the bass note
+		const shown = c.mode === 'seq' ? new Set([pitch]) : new Set(this.placement);
+		const out: number[] = [];
+		for (let p = LO; p <= HI; p++)
+			if (
+				p % 12 === pitch % 12 &&
+				!shown.has(p) &&
+				(!c.zone || (p >= c.zone[0] && p <= c.zone[1])) &&
+				(!('near' in c.opts) || this.isNear(p))
+			)
+				out.push(p);
+		return out;
+	}
+
+	/** Falling note → the key it falls on, plus the ghost lanes (current step only). */
+	lanes(n: Note): { pitch: number; ghosts: number[] } {
+		const s = this.steps[this.stepIndex];
+		if (n.right && s?.cue?.blocks) {
+			const k = s.order.findIndex((p, i) => p === n.pitch && s.times![i] === n.start);
+			if (k >= 0) {
+				const pitch = this.placement[k] ?? n.pitch;
+				return { pitch, ghosts: this.alternatives(s.cue, pitch) };
+			}
+		}
+		return { pitch: n.pitch, ghosts: [] };
+	}
+
+	/** Keys softly lit: the same notes in the other octaves. */
+	get altKeys(): Set<number> {
+		const c = this.steps[this.stepIndex]?.cue;
+		const exp = this.expected;
+		if (!c || !exp.size) return new Set();
+		return new Set([...exp].flatMap((p) => this.alternatives(c, p)));
+	}
+
+	/** How much freedom the step leaves. */
+	freedom(c: Cue): string | null {
+		if (c.mode === 'exact') return 'Solo questo tasto';
+		if (!['pc', 'seq', 'chord'].includes(c.mode)) return null;
+		if (c.zone) return 'Solo nella zona arancione';
+		if ('near' in c.opts) return 'Vicino all’accordo di prima';
+		if ('bass' in c.opts) return 'Qualsiasi ottava, nota in basso fissa';
+		return c.mode === 'chord' ? 'Qualsiasi ottava e ordine' : 'Qualsiasi ottava';
+	}
+
 	/** The step shown in the lesson panel (reactive: reads time and stepIndex). */
 	cueStep = $derived.by(() => {
 		if (!this.isLesson || !this.steps.length) return null;
@@ -389,7 +579,9 @@ export class Tutor {
 		if (!m || 'reveal' in c.opts) return null; // "reveal" steps: the name is the answer
 		const root = (SHARP_NAMES.includes(m[1]) ? SHARP_NAMES : FLAT_NAMES).indexOf(m[1]);
 		const deg = this.song!.scale.indexOf(root) + 1;
-		const place = deg ? ` · ${deg}ª nota della scala di ${italian(this.song!.info.key ?? 'C')}` : '';
+		const place = deg
+			? ` · ${deg}ª nota della scala di ${italian(this.song!.info.key ?? 'C')}`
+			: '';
 		if (c.mode === 'exact' || c.mode === 'pc') return italian(m[1]) + place;
 		const [quality, steps] =
 			m[2] === 'm'
@@ -433,7 +625,15 @@ export class Tutor {
 		this.satisfied.clear();
 		this.seqPos = 0;
 		this.recent = [];
+		this.anchor = null;
 		this.say(c.opts.reveal ? 'Giusto: ' + c.opts.reveal : text, true);
+	}
+
+	/** notes of the chord being built: struck in the last second, or still held */
+	private strike(p: number, now: number) {
+		this.recent = this.recent
+			.filter((r) => r.pitch !== p && (now - r.at < 1000 || this.pressed.has(r.pitch)))
+			.concat([{ pitch: p, at: now }]);
 	}
 
 	private lessonNote(p: number) {
@@ -474,11 +674,12 @@ export class Tutor {
 					return this.wrong(p, `Riprova: ora ${this.bothNames(cur.order[this.seqPos] % 12)}`);
 				}
 				this.flash[p] = true;
+				this.anchor = p;
 				this.seqPos++;
 				if (this.seqPos >= cur.order.length) this.pass(c, `Bene, ${c.label} una nota alla volta!`);
 				return;
 			case 'word': {
-				this.recent = this.recent.filter((r) => now - r.at < 1000).concat([{ pitch: p, at: now }]);
+				this.strike(p, now);
 				const have = new Set(this.recent.map((r) => r.pitch % 12));
 				const tri = this.triads;
 				if (!tri.some((t) => [...have].every((x) => t.pcs.has(x)))) {
@@ -495,15 +696,17 @@ export class Tutor {
 			default: {
 				// "chord": same letters in any octave and inversion (+ zone, bass, unique, near)
 				if (!target.has(pc)) {
-					this.recent = [];
+					this.recent = this.recent.filter((r) => this.pressed.has(r.pitch));
 					return this.wrong(p, `${this.bothNames(pc)} non è nella parola ${c.label}`);
 				}
 				this.flash[p] = true;
-				this.recent = this.recent.filter((r) => now - r.at < 1000).concat([{ pitch: p, at: now }]);
+				this.strike(p, now);
+				this.anchor = p;
 				const v = [...new Set(this.recent.map((r) => r.pitch))].sort((a, b) => a - b);
 				const have = new Set(v.map((x) => x % 12));
 				if (![...target].every((x) => have.has(x))) return;
 				this.recent = [];
+				this.anchor = null; // if it's refused below, the guide goes back to a valid place
 				if (c.zone && !v.every((x) => x >= c.zone![0] && x <= c.zone![1]))
 					return this.say('Accordo giusto, ma suonalo nella zona arancione', false);
 				if ('bass' in c.opts && v[0] % 12 !== +c.opts.bass)
@@ -536,11 +739,20 @@ export class Tutor {
 	voice = $state<boolean>(prefs.get('voice', true));
 	speaking = $state(false);
 
+	/** the example falls like in the exercise, so you see its shape before you hear it */
+	demo = $state.raw<{ notes: { pitch: number; start: number; end: number }[]; t0: number } | null>(
+		null
+	);
+	get demoTime() {
+		return this.demo ? (performance.now() - this.demo.t0) / 1000 : 0;
+	}
 	private demoTimers: ReturnType<typeof setTimeout>[] = [];
-	private stopDemo() {
+	stopDemo() {
 		this.demoTimers.forEach(clearTimeout);
 		this.demoTimers = [];
+		this.demoKeys.forEach((p) => sound.stop(p));
 		this.demoKeys = new Set();
+		this.demo = null;
 		if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
 		this.speaking = false;
 	}
@@ -549,28 +761,34 @@ export class Tutor {
 	playCard(i = this.card) {
 		const c = i !== null ? this.song?.cards[i] : null;
 		this.stopDemo();
-		if (!c) return;
-		let t = 0;
+		if (!c?.play.length) return;
+		this.viewBefore ??= { ...this.view };
+		this.reveal(c.play.flat());
+		const notes: { pitch: number; start: number; end: number }[] = [];
+		let t = DEMO_LEAD;
 		for (const g of c.play) {
-			const dur = g.length > 1 ? 1100 : 420;
+			const dur = g.length > 1 ? 1.2 : 0.5;
+			for (const pitch of g) notes.push({ pitch, start: t, end: t + dur * 0.95 });
 			this.demoTimers.push(
 				setTimeout(() => {
 					g.forEach((p) => sound.play(p, 0.75));
 					this.demoKeys = new Set(g);
-				}, t),
-				setTimeout(() => g.forEach((p) => sound.stop(p)), t + dur * 0.95)
+				}, t * 1000),
+				setTimeout(() => g.forEach((p) => sound.stop(p)), (t + dur * 0.95) * 1000)
 			);
 			t += dur;
 		}
-		this.demoTimers.push(setTimeout(() => (this.demoKeys = new Set()), t + 150));
+		this.demo = { notes, t0: performance.now() };
+		this.demoTimers.push(setTimeout(() => this.stopDemo(), t * 1000 + 150));
 	}
 
-	/** explain the card: voice first (if on), then the demo */
-	explainCard(i = this.card) {
+	/** explain the card: voice first (if on), then the demo; without voice the demo waits for you to ask (you're reading) */
+	explainCard(i = this.card, asked = false) {
 		const c = i !== null ? this.song?.cards[i] : null;
 		this.stopDemo();
 		if (!c) return;
-		if (!this.voice || typeof speechSynthesis === 'undefined') return this.playCard(i);
+		if (!this.voice || typeof speechSynthesis === 'undefined')
+			return asked ? this.playCard(i) : undefined;
 		const u = new SpeechSynthesisUtterance(
 			`${c.title}. ${c.text}`.replaceAll('♯', ' diesis').replaceAll('♭', ' bemolle')
 		);
@@ -602,6 +820,10 @@ export class Tutor {
 	closeCards() {
 		this.stopDemo();
 		this.card = null;
+		this.panTo = null;
+		if (this.viewBefore) this.view = this.viewBefore;
+		this.viewBefore = null;
+		this.reveal([...(this.steps[this.stepIndex]?.pitches ?? [])]);
 	}
 
 	noteOn(p: number, fromScreen: boolean) {
@@ -629,11 +851,17 @@ export class Tutor {
 	noteOff(p: number) {
 		this.pressed.delete(p);
 		sound.stop(p);
+		// hands off the keys: bring the next notes on screen (you may have moved, or the zone changed)
+		if (this.pressed.size || !this.isLesson || !this.playing || !this.hints) return;
+		const c = this.steps[this.stepIndex]?.cue;
+		if (c?.blocks && c.hint)
+			this.reveal(c.mode === 'seq' ? this.placement.slice(this.seqPos) : this.placement);
 	}
 
 	get glow() {
 		const g = new Map<number, RGB>();
-		for (const n of this.autoActive) if (!n.drum && !this.isHidden(n)) g.set(n.pitch, n.right ? RIGHT : LEFT);
+		for (const n of this.autoActive)
+			if (!n.drum && !this.isHidden(n)) g.set(n.pitch, n.right ? RIGHT : LEFT);
 		for (const p of this.pressed) {
 			const right =
 				this.hand === 'left'
@@ -648,6 +876,7 @@ export class Tutor {
 
 	// ---------------------------------------------------------- view
 	fit() {
+		this.panTo = null;
 		if (this.real) return this.applyReal();
 		const all = this.song ? this.song.notes.filter((n) => !n.drum) : [];
 		let ps = (this.hand === 'none' ? all : all.filter((n) => this.isPractice(n))).map(
@@ -662,6 +891,27 @@ export class Tutor {
 		if (this.width) vis = Math.min(vis, clampVisible(this.width / 26));
 		this.view.visible = vis;
 		this.view.offset = (a + b + 1) / 2 - vis / 2;
+		this.clamp();
+	}
+
+	/** where the keyboard is sliding to */
+	private panTo: number | null = null;
+	/** view before the examples moved it */
+	private viewBefore: { offset: number; visible: number } | null = null;
+
+	stopPan() {
+		this.panTo = null;
+	}
+
+	/** move the keyboard only if some of these keys are off screen */
+	private reveal(ps: number[]) {
+		if (!ps.length) return;
+		const a = wi(Math.min(...ps));
+		const b = wi(Math.max(...ps)) + 1;
+		const v = this.view;
+		if (a >= v.offset && b <= v.offset + v.visible) return;
+		if (!this.real) v.visible = clampVisible(Math.max(v.visible, b - a + 1));
+		this.panTo = Math.min(Math.max((a + b) / 2 - v.visible / 2, 0), TOTAL - v.visible);
 		this.clamp();
 	}
 
@@ -685,6 +935,7 @@ export class Tutor {
 	}
 
 	pan(d: number) {
+		this.panTo = null;
 		this.view.offset += d;
 		this.clamp();
 	}
